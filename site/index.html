@@ -95,7 +95,7 @@
         <svg class="ik" aria-hidden="true"><use href="#i-mail"/></svg>
         <span data-tr="E-posta" data-en="Email">E-posta</span>
       </a>
-      <a class="kutu kutu-dolu" data-numara href="mehmet-naim-cetin.vcf" download="mehmet-naim-cetin.vcf">
+      <a class="kutu kutu-dolu" id="kaydet" data-numara href="mehmet-naim-cetin.vcf" download="mehmet-naim-cetin.vcf">
         <svg class="ik" aria-hidden="true"><use href="#i-save"/></svg>
         <span data-tr="Kaydet" data-en="Save">Kaydet</span>
       </a>
@@ -376,6 +376,27 @@
       <span data-tr="Şimdi ara" data-en="Call now">Şimdi ara</span>
     </a>
   </div>
+</div>
+
+<div class="sheet" id="tanis-sheet" role="dialog" aria-modal="true" aria-labelledby="tanis-baslik" hidden>
+  <div class="sheet-tutamak" aria-hidden="true"></div>
+  <div class="sheet-ust">
+    <h2 id="tanis-baslik" data-tr="Adınız soyadınız" data-en="Your name">Adınız soyadınız</h2>
+    <button type="button" class="sheet-kapat" id="tanis-kapat">
+      <svg class="ik" aria-hidden="true"><use href="#i-x"/></svg>
+      <span class="gorsel-gizli" data-tr="Kapat" data-en="Close">Kapat</span>
+    </button>
+  </div>
+  <form class="form" id="tanis-form">
+    <label class="alan">
+      <span class="alan-etiket" data-tr="Ad Soyad" data-en="Full name">Ad Soyad</span>
+      <input type="text" id="t-ad" name="ad" required autocomplete="name">
+    </label>
+    <button type="submit" class="dugme">
+      <svg class="ik" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+      <span data-tr="WhatsApp’a gönder" data-en="Send on WhatsApp">WhatsApp’a gönder</span>
+    </button>
+  </form>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>

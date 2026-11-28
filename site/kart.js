@@ -207,6 +207,29 @@
   qrKapat.addEventListener('click', sheetKapat);
   linkKopyala.addEventListener('click', function () { kopyala(sayfaAdresi()); });
 
+  /* ---------- kaydet → ad soyad → WhatsApp ---------- */
+  // Ziyaretçi numarayı rehberine indirir, adını yazar ve hazır mesajla
+  // WhatsApp'a geçer; mesajı gönderince onun numarası da bana ulaşır.
+  var TANIS = {
+    tr: function (ad) { return 'Merhaba Naim Bey, dijital kartınızdan numaranızı kaydettim. Ben ' + ad + '.'; },
+    en: function (ad) { return 'Hello Mr. Çetin, I saved your number from your digital card. I am ' + ad + '.'; }
+  };
+  var kaydetBtn = D.getElementById('kaydet');
+  var tSheet = D.getElementById('tanis-sheet');
+  if (kaydetBtn && tSheet && !IG) {
+    kaydetBtn.addEventListener('click', function () {
+      // İndirme önce başlasın; ad sorusu hemen ardından açılır.
+      setTimeout(function () { sheetAc(tSheet, D.getElementById('t-ad')); }, 400);
+    });
+    D.getElementById('tanis-kapat').addEventListener('click', sheetKapat);
+    D.getElementById('tanis-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var ad = D.getElementById('t-ad').value.trim();
+      sheetKapat();
+      window.location.href = 'https://wa.me/905526961703?text=' + encodeURIComponent(TANIS[dil](ad));
+    });
+  }
+
   /* ---------- randevu ---------- */
   var rSheet = D.getElementById('randevu-sheet');
   var rAc = D.getElementById('randevu-ac');
