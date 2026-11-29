@@ -250,7 +250,10 @@ test('Instagram kapısı: ders bitmediyse ders adresi, odakta plan, yoksa "hayir
   await yukle([ders('aaa1', 'hormozi', 90)]);
   assert.equal((await kapi()).ham.toString(), 'https://ornek.test/ders/');
   await istek('/api/plan/islem', { yontem: 'POST', anahtar: ANAHTAR, govde: { islem: 'odak', bitis: new Date(Date.now() + 3600e3).toISOString(), baslik: 'Kod' } });
-  assert.equal((await kapi()).ham.toString(), 'https://ornek.test/plan/');
+  assert.equal((await kapi()).ham.toString(), 'https://ornek.test/plan/?kapi=instagram');
+  // Odak ekranında 30 sn bekleyip "Yine de geç": kapı 10 dk susar.
+  await istek('/api/plan/islem', { yontem: 'POST', anahtar: ANAHTAR, govde: { islem: 'kapiIzni' } });
+  assert.equal((await kapi()).ham.toString(), 'hayir');
   await istek('/api/plan/islem', { yontem: 'POST', anahtar: ANAHTAR, govde: { islem: 'odak', bitis: null } });
   await bitir({ id: 'aaa1', uygulama: 'Dene' });
   assert.equal((await kapi()).ham.toString(), 'hayir');

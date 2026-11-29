@@ -88,7 +88,10 @@ function bosDurum() {
     takvimAyna: {},     // görev kimliği → { e: Google etkinliği, i: imza } (plan-takvim.mjs)
     odak: null,         // { bas, bitis, baslik } — süren derin odak (Instagram kestirmesi sorar)
     hedefHaftalar: [],  // [{ bas: Pazartesi, hedefler: [≤3 metin], kuruldu: gün }] — "Haftayı kur"
-    aliskanlik: {}      // gün → elle işaretlenen alışkanlıklar (hareket, derin); gerisi veriden hesaplanır
+    aliskanlik: {},     // gün → elle işaretlenen alışkanlıklar (hareket, derin); gerisi veriden hesaplanır
+    kapiIzni: null,     // ISO: odaktayken "Yine de Instagram'a geç" verildi; o ana kadar kapı engellemez
+    saglik: {},         // gün → { su, kreatin, kalori, protein }
+    alarmVerildi: {}    // gün → ['id@bas'] — alarm kestirmesine verilmiş bloklar (ikinci kez kurulmasın)
   };
 }
 
@@ -127,6 +130,38 @@ export function gunAliskanliklari(d, gun) {
 }
 
 const ODAK_EN_UZUN = 5 * 3600e3;                // unutulan odak en geç 5 saatte düşer
+const KAPI_IZNI_DK = 10;                        // "Yine de geç" bu kadar dakika Instagram'ı serbest bırakır
+export const SU_HEDEF = 8;                      // bardak (≈2 L)
+
+/** Sağlık sayıları: tam sayı ve sınır içinde; değilse hata. Kestirmeler metin de gönderebilir. */
+function sayi(v, ad, en) {
+  const n = typeof v === 'string' ? Number(v.replace(',', '.').trim()) : v;
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > en) throw new PlanHatasi(400, ad);
+  return Math.round(n);
+}
+function saglikKaydi(d, gun) {
+  const s = d.saglik[gun] || { su: 0, kreatin: false, kalori: 0, protein: 0 };
+  d.saglik[gun] = s;
+  return s;
+}
+/** Kestirmeden ya da ekrandan gelen sağlık değişikliği. Ekleme (su +1, kalori +650) ya da düz değer. */
+function saglikUygula(d, gun, v) {
+  const s = saglikKaydi(d, gun);
+  if (v.su !== undefined) s.su = Math.max(0, Math.min(40, s.su + (v.su === true ? 1 : Math.round(Number(v.su)) || 0)));
+  if (v.suYap !== undefined) s.su = sayi(v.suYap, 'su', 40);
+  if (v.kreatin !== undefined) s.kreatin = v.kreatin === true || v.kreatin === 'true' || v.kreatin === 1 || v.kreatin === '1' || v.kreatin === 'evet';
+  if (v.kalori !== undefined) s.kalori = Math.min(30000, s.kalori + sayi(v.kalori, 'kalori', 10000));
+  if (v.protein !== undefined && v.protein !== '') s.protein = Math.min(3000, s.protein + sayi(v.protein, 'protein', 1000));
+  if (v.kaloriYap !== undefined) s.kalori = sayi(v.kaloriYap, 'kalori', 30000);
+  if (v.proteinYap !== undefined) s.protein = sayi(v.proteinYap, 'protein', 3000);
+  if (!s.su && !s.kreatin && !s.kalori && !s.protein) delete d.saglik[gun];
+  return d.saglik[gun] || { su: 0, kreatin: false, kalori: 0, protein: 0 };
+}
+export function saglikMetni(s) {
+  const p = [`Su ${s.su}/${SU_HEDEF}`, s.kreatin ? 'kreatin ✓' : 'kreatin yok'];
+  if (s.kalori) p.push(`${s.kalori} kcal${s.protein ? ` · ${s.protein} g protein` : ''}`);
+  return p.join(' · ');
+}
 const ETKINLIK_ID = /^[A-Za-z0-9_-]{1,1024}$/;
 
 const SEANS_ID = /^s-[0-9a-f]{10}$/;
@@ -183,6 +218,21 @@ function gecerliDurum(v) {
         kuruldu: gecerliGun(h.kuruldu) ? h.kuruldu : null
       })).slice(-60)
     : [];
+  if (typeof v.kapiIzni === 'string' && !Number.isNaN(Date.parse(v.kapiIzni))) d.kapiIzni = v.kapiIzni;
+  if (v.saglik && typeof v.saglik === 'object' && !Array.isArray(v.saglik)) {
+    const tam = (x, en) => (Number.isFinite(x) && x >= 0 && x <= en ? Math.round(x) : 0);
+    for (const gun of Object.keys(v.saglik).filter(gecerliGun).sort().slice(-800)) {
+      const s = v.saglik[gun];
+      if (!s || typeof s !== 'object') continue;
+      d.saglik[gun] = { su: tam(s.su, 40), kreatin: s.kreatin === true, kalori: tam(s.kalori, 30000), protein: tam(s.protein, 3000) };
+    }
+  }
+  if (v.alarmVerildi && typeof v.alarmVerildi === 'object') {
+    for (const gun of Object.keys(v.alarmVerildi).filter(gecerliGun).sort().slice(-3)) {
+      const l = v.alarmVerildi[gun];
+      if (Array.isArray(l)) d.alarmVerildi[gun] = l.filter((x) => typeof x === 'string').slice(-200);
+    }
+  }
   if (v.aliskanlik && typeof v.aliskanlik === 'object' && !Array.isArray(v.aliskanlik)) {
     for (const gun of Object.keys(v.aliskanlik).filter(gecerliGun).sort().slice(-400)) {
       const l = Array.isArray(v.aliskanlik[gun]) ? v.aliskanlik[gun].filter((a) => ELLE_ALISKANLIK.has(a)) : [];
@@ -471,7 +521,32 @@ export async function planGunOzeti(gun) {
   const d = yukle().durum;
   const hb = haftaBasi(gun);
   const h = d.hedefHaftalar.find((x) => x.bas === hb);
-  return { aliskanlik: gunAliskanliklari(d, gun), hedefler: h ? h.hedefler.slice() : [] };
+  return { aliskanlik: gunAliskanliklari(d, gun), hedefler: h ? h.hedefler.slice() : [], saglik: d.saglik[gun] ? { ...d.saglik[gun] } : null };
+}
+
+/** Instagram kapısı: odaktayken kurucu "Yine de geç" dediyse kısa bir süre engellenmez. */
+export async function planKapiIzinli(simdi = Date.now()) {
+  await zincir;
+  const d = yukle().durum;
+  return Boolean(d.kapiIzni && Date.parse(d.kapiIzni) > simdi);
+}
+
+/** Bugünün saati gelip 10 dk geçmiş ama başlanmamış blokları (Telegram dürtmesi için).
+    Odak sürüyorsa ya da blok saatinden beri bir odak seansı bittiyse "başladı" sayılır. */
+export async function planBaslamayanBloklar(simdi = new Date(), gecikme = 10) {
+  await zincir;
+  const d = yukle().durum;
+  if (odakSuruyor(d, simdi.getTime())) return [];
+  const p = istanbulParcalari(simdi);
+  const gun = istanbulBugun(simdi);
+  const an = p.saat * 60 + p.dakika;
+  return d.gorevler.filter((g) => {
+    if (g.gun !== gun || g.bitti || !g.bas || !g.bit) return false;
+    const bas = dakika(g.bas), bit = dakika(g.bit);
+    if (an < bas + gecikme || an >= Math.min(bit, bas + 60)) return false;
+    const basZaman = simdi.getTime() - (an - bas) * 60e3;
+    return !d.seanslar.some((s) => s.gun === gun && (s.gorevId === g.id || Date.parse(s.bitti) >= basZaman));
+  }).map((g) => ({ id: g.id, baslik: g.baslik, bas: g.bas, bit: g.bit }));
 }
 
 /** Derin odak sürüyor mu? */
@@ -649,6 +724,16 @@ function islemUygula(d, v) {
         .sort((a, b) => a.bas.localeCompare(b.bas)).slice(-60);
       return { hafta: h };
     }
+    case 'kapiIzni': {
+      // Odak ekranında 30 sn bekledikten sonra "Yine de Instagram'a geç": kapı 10 dk susar.
+      d.kapiIzni = new Date(Date.now() + KAPI_IZNI_DK * 60e3).toISOString();
+      return { kapiIzni: d.kapiIzni };
+    }
+    case 'saglik': {
+      const gun = gunDogrula(v.gun);
+      if (gun > istanbulBugun()) throw new PlanHatasi(400, 'gun');
+      return { gun, saglik: saglikUygula(d, gun, v) };
+    }
     case 'aliskanlik': {
       const gun = gunDogrula(v.gun);
       if (!ELLE_ALISKANLIK.has(v.ad)) throw new PlanHatasi(400, 'ad');
@@ -775,7 +860,7 @@ export async function planIstegi(ctx) {
           haftalar: b.durum.haftalar, gorevler: b.durum.gorevler,
           seanslar: b.durum.seanslar.slice(-1500),
           kapanislar: b.durum.kapanislar, ayarlar: b.durum.ayarlar,
-          hedefHaftalar: b.durum.hedefHaftalar, aliskanlik: b.durum.aliskanlik,
+          hedefHaftalar: b.durum.hedefHaftalar, aliskanlik: b.durum.aliskanlik, saglik: b.durum.saglik,
           odak: odakSuruyor(b.durum) ? b.durum.odak : null,
           takvimAyna: aynaAcikMi()
         });
@@ -796,6 +881,43 @@ export async function planIstegi(ctx) {
         await zincir;
         const odakta = odakSuruyor(yukle().durum);
         return { durum: 200, basliklar: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, govde: odakta ? 'evet' : 'hayir' };
+      }
+      case '/api/plan/alarmlar': {
+        // iPhone "Plan alarmları" kestirmesi: bugünün henüz gelmemiş saat blokları → [{ saat, ad }].
+        // Bir kez verilen blok yeniden verilmez (kestirme gün içinde birkaç kez çalışsa da alarm çoğalmaz);
+        // saati değişen blok yeni saatiyle yeniden gelir.
+        if (ctx.yontem !== 'GET') return cevap(405, { sebep: 'yontem' });
+        if (!kafaYetkili(ctx) && !yetkili(ctx)) {
+          return cevap(kafaAnahtari() ? 401 : 503, { sebep: kafaAnahtari() ? 'anahtar' : 'kapali' });
+        }
+        const simdi = new Date();
+        const p = istanbulParcalari(simdi);
+        const an = p.saat * 60 + p.dakika;
+        const bugun = istanbulBugun(simdi);
+        const liste = await degistir((d) => {
+          const verilen = new Set(d.alarmVerildi[bugun] || []);
+          const yeni = d.gorevler
+            .filter((g) => g.gun === bugun && !g.bitti && g.bas && dakika(g.bas) > an && !verilen.has(g.id + '@' + g.bas))
+            .sort((a, b) => dakika(a.bas) - dakika(b.bas));
+          d.alarmVerildi = { [bugun]: [...verilen, ...yeni.map((g) => g.id + '@' + g.bas)].slice(-200) };
+          return yeni.map((g) => ({ saat: g.bas, ad: g.baslik.slice(0, 60) }));
+        });
+        return cevap(200, liste);
+      }
+      case '/api/plan/saglik': {
+        // iPhone kestirmeleri: { su: 1 } · { kreatin: true } · { kalori: 650, protein: 35 } bugüne eklenir.
+        // Yanıt düz metin: bildirimde gösterilecek günün özeti.
+        if (ctx.yontem !== 'POST') return cevap(405, { sebep: 'yontem' });
+        if (!kafaYetkili(ctx) && !yetkili(ctx)) {
+          return cevap(kafaAnahtari() ? 401 : 503, { sebep: kafaAnahtari() ? 'anahtar' : 'kapali' });
+        }
+        const v = jsonGovde(ctx);
+        const izinli = {};
+        for (const k of ['su', 'kreatin', 'kalori', 'protein']) if (v[k] !== undefined && v[k] !== null) izinli[k] = v[k];
+        if (!Object.keys(izinli).length) throw new PlanHatasi(400, 'bos');
+        const bugun = istanbulBugun();
+        const s = await degistir((d) => saglikUygula(d, bugun, izinli));
+        return { durum: 200, basliklar: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, govde: 'Bugün: ' + saglikMetni(s) };
       }
       case '/api/plan/giris': {
         if (ctx.yontem !== 'POST') return cevap(405, { sebep: 'yontem' });

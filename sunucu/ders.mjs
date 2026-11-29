@@ -18,7 +18,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import {
   planKurulduMu, planYetkili, kokenUyarMi, anahtarEsit, istanbulBugun,
-  planaIsEkle, planGorevDurumlari, planOdakta, planKafaYetkili, planKafaKuruluMu
+  planaIsEkle, planGorevDurumlari, planOdakta, planKafaYetkili, planKafaKuruluMu, planKapiIzinli
 } from './plan.mjs';
 
 const BURASI = path.dirname(fileURLToPath(import.meta.url));
@@ -318,7 +318,7 @@ async function kapi(ctx) {
   }
   const kok = String(process.env.KART_ADRESI || 'https://naim.nextusservis.com').trim().replace(/\/+$/, '');
   let govde = 'hayir';
-  if (await planOdakta()) govde = kok + '/plan/';
+  if (await planOdakta()) govde = (await planKapiIzinli()) ? 'hayir' : kok + '/plan/?kapi=instagram';
   else if (await dersBugunSayisi()) govde = kok + '/ders/';
   return { durum: 200, basliklar: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, govde };
 }

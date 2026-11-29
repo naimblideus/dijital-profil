@@ -147,6 +147,7 @@
     takvimAyna: false,                           // saatli işler Google Takvim'e de yazılıyor mu
     hedefHaftalar: [],                           // [{ bas: Pazartesi, hedefler: [≤3], kuruldu }] — "Haftayı kur"
     aliskanlik: {},                              // gün → elle işaretlenen alışkanlıklar (hareket, derin)
+    saglik: {},                                  // gün → { su, kreatin, kalori, protein }
     cevrimdisi: false                            // ağ yok: ekrandaki plan telefonda saklanan son kopya
   };
   {
@@ -234,6 +235,7 @@
     D.takvimAyna = v.takvimAyna === true;
     D.hedefHaftalar = Array.isArray(v.hedefHaftalar) ? v.hedefHaftalar : [];
     D.aliskanlik = v.aliskanlik && typeof v.aliskanlik === 'object' ? v.aliskanlik : {};
+    D.saglik = v.saglik && typeof v.saglik === 'object' ? v.saglik : {};
   }
 
   /* ======================= hafta ve alışkanlıklar ======================= */
@@ -345,6 +347,7 @@
       derinGun ? el('span', {}, 'Derin ', el('b', { text: sureYaz(derinGun) })) : null,
       el('span', {}, 'Hafta ', el('b', { text: (derinDk(hafta) / 60).toFixed(1).replace('.', ',') }), ` / ${D.ayarlar.haftalikDerinHedef} sa derin`)));
     p.push(aliskanlikSeridi(secili));
+    if (secili <= bugun()) p.push(saglikSeridi(secili));
     const haftaKart = haftaBolumu(secili);
     if (haftaKart) p.push(haftaKart);
 
@@ -495,6 +498,75 @@
     const r = await islem({ islem: 'aliskanlik', gun, ad, yapildi });
     if (!r.ok) { D.aliskanlik[gun] = eski; ciz(); return hataBildir(r); }
     D.guncellendi = null;
+  }
+
+  /* --- Su · kreatin · kalori: tek dokunuş; iPhone kestirmeleri de buraya yazar --- */
+  const SU_HEDEF = 8;
+  function saglikDegeri(gun) { return D.saglik[gun] || { su: 0, kreatin: false, kalori: 0, protein: 0 }; }
+
+  function saglikSeridi(gun) {
+    const s = saglikDegeri(gun);
+    const suDolu = s.su >= SU_HEDEF;
+    return el('div', { class: 'saglik', role: 'group', 'aria-label': 'Su, kreatin, kalori' },
+      el('button', { class: 'saglik-kutu' + (suDolu ? ' tamam' : ''), type: 'button', 'aria-label': `Su ${s.su} / ${SU_HEDEF} bardak. Bir bardak ekle`, onclick: () => saglikDegistir(gun, { su: 1 }) },
+        el('span', { class: 'saglik-deger' }, el('b', { text: String(s.su) }), `/${SU_HEDEF}`),
+        el('span', { class: 'saglik-ad', text: 'Su' }),
+        el('span', { class: 'saglik-cubuk' }, el('i', { style: `transform:scaleX(${Math.min(1, s.su / SU_HEDEF)})` }))),
+      el('button', { class: 'saglik-kutu' + (s.kreatin ? ' tamam' : ''), type: 'button', 'aria-pressed': String(s.kreatin), 'aria-label': `Kreatin: ${s.kreatin ? 'alındı' : 'alınmadı'}`, onclick: () => saglikDegistir(gun, { kreatin: !s.kreatin }) },
+        el('span', { class: 'saglik-deger' }, s.kreatin ? ikon('tik') : el('b', { text: '—' })),
+        el('span', { class: 'saglik-ad', text: 'Kreatin' })),
+      el('button', { class: 'saglik-kutu', type: 'button', 'aria-label': `Kalori ${s.kalori}. Öğün ekle`, onclick: () => kaloriSayfasi(gun) },
+        el('span', { class: 'saglik-deger' }, el('b', { text: s.kalori ? s.kalori.toLocaleString('tr-TR') : '0' }), ' kcal'),
+        el('span', { class: 'saglik-ad', text: s.protein ? `${s.protein} g protein` : 'Kalori' })));
+  }
+
+  async function saglikDegistir(gun, degisim, geriAlinabilir = true) {
+    const eski = { ...saglikDegeri(gun) };
+    const yeni = { ...eski };
+    if (degisim.su) yeni.su = Math.max(0, Math.min(40, yeni.su + degisim.su));
+    if (degisim.kreatin !== undefined) yeni.kreatin = degisim.kreatin;
+    if (degisim.kalori) yeni.kalori += degisim.kalori;
+    if (degisim.protein) yeni.protein += degisim.protein;
+    if (degisim.kaloriYap !== undefined) { yeni.kalori = degisim.kaloriYap; yeni.protein = degisim.proteinYap || 0; }
+    D.saglik[gun] = yeni;
+    ciz();
+    if (navigator.vibrate) navigator.vibrate(8);
+    const r = await islem({ islem: 'saglik', gun, ...degisim });
+    if (!r.ok) { D.saglik[gun] = eski; ciz(); return hataBildir(r); }
+    if (r.v.saglik) D.saglik[gun] = r.v.saglik;
+    D.guncellendi = null;
+    if (!geriAlinabilir) return;
+    if (degisim.su) {
+      bildir(`Su ${D.saglik[gun].su}/${SU_HEDEF}${D.saglik[gun].su === SU_HEDEF ? ' — hedef tamam ✓' : ''}`, 'Geri al', () => saglikDegistir(gun, { su: -degisim.su }, false));
+    } else if (degisim.kreatin) {
+      bildir('Kreatin ✓', 'Geri al', () => saglikDegistir(gun, { kreatin: false }, false));
+    }
+  }
+
+  function kaloriSayfasi(gun) {
+    const s = saglikDegeri(gun);
+    const kcal = el('input', { id: 'k-kcal', type: 'number', inputmode: 'numeric', min: '0', max: '10000', placeholder: 'örn. 650' });
+    const pro = el('input', { id: 'k-pro', type: 'number', inputmode: 'numeric', min: '0', max: '1000', placeholder: 'isteğe bağlı' });
+    const ekle = async () => {
+      const k = Math.round(Number(kcal.value));
+      const p = Math.round(Number(pro.value)) || 0;
+      if (!Number.isFinite(k) || k <= 0 || k > 10000) { kcal.focus(); return bildir('Kaloriyi sayı olarak yaz'); }
+      sayfaKapat();
+      await saglikDegistir(gun, { kalori: k, protein: p || undefined }, false);
+      bildir(`${k} kcal eklendi · bugün ${D.saglik[gun].kalori.toLocaleString('tr-TR')} kcal`, 'Geri al',
+        () => saglikDegistir(gun, { kaloriYap: Math.max(0, D.saglik[gun].kalori - k), proteinYap: Math.max(0, D.saglik[gun].protein - p) }, false));
+    };
+    const d = sayfaAc(
+      el('p', { class: 'sayfa-baslik', text: 'Öğün ekle' }),
+      el('p', { class: 'sayfa-soru', text: s.kalori ? `Bugün ${s.kalori.toLocaleString('tr-TR')} kcal${s.protein ? ` · ${s.protein} g protein` : ''}` : 'Sesle eklemek için menü → iPhone kestirmeleri → Kalori.' }),
+      el('div', { class: 'duzen' },
+        el('label', { for: 'k-kcal', text: 'Kalori (kcal)' }), kcal,
+        el('label', { for: 'k-pro', text: 'Protein (g)' }), pro,
+        el('button', { class: 'birincil', type: 'button', onclick: ekle }, 'Ekle')),
+      s.kalori ? secenek('Bugünü sıfırla', () => { sayfaKapat(); saglikDegistir(gun, { kaloriYap: 0, proteinYap: 0 }, false); }, null, 'tehlike') : null,
+      secenek('Vazgeç', sayfaKapat, null, 'sade'));
+    d.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ekle(); } });
+    setTimeout(() => kcal.focus(), 50);
   }
 
   /* --- Bu hafta: en çok 3 hedef --- */
@@ -1050,7 +1122,7 @@
     try { if ('wakeLock' in navigator && !document.hidden) ekranKilidi = await navigator.wakeLock.request('screen'); } catch { /* izin yok */ }
   }
 
-  function odakGoster(o) {
+  function odakGoster(o, kapidan) {
     if (odakEkrani) odakEkrani.remove();
     const kalan = el('p', { class: 'odak-sayac', 'aria-live': 'off' });
     const alt = el('p', { class: 'odak-alt' });
@@ -1063,7 +1135,8 @@
         el('p', { class: 'odak-kural', text: o.toplanti ? `Telefonu bırak. ${o.toplanti} toplantısından 5 dk önce biter.` : 'Telefonu bırak. Tek iş. Bitince bas.' }),
         el('div', { class: 'odak-dugmeler' },
           kilitliDugme('birincil', 'Bitir', 20, () => odakBitir(false)),
-          dagildimDugmesi())));
+          dagildimDugmesi(),
+          kapidan ? kilitliDugme('sade-beyaz', 'Yine de Instagram’a geç', 30, instagramaGec) : null)));
     document.body.append(odakEkrani);
     if (ekleCubugu) ekleCubugu.hidden = true;
     const tik = () => {
@@ -1101,6 +1174,21 @@
     }, 1000);
     return d;
   }
+  /** Odaktayken Instagram açılınca kapı buraya getirir. 30 sn sonra geçilebilir; kapı 10 dk susar. */
+  async function instagramaGec() {
+    const r = await islem({ islem: 'kapiIzni' });
+    if (!r.ok) return hataBildir(r);
+    location.href = 'instagram://app';
+  }
+
+  /** Alarm kapanınca: şu ana en yakın saat bloğu (±15 dk ya da içinde olduğumuz). */
+  function alarmBlogu() {
+    const an = suAnDk();
+    return gunGorevleri(bugun())
+      .filter((g) => !g.bitti && g.bas && g.bit && (Math.abs(dkSaat(g.bas) - an) <= 15 || (dkSaat(g.bas) <= an && an < dkSaat(g.bit))))
+      .sort((a, b) => Math.abs(dkSaat(a.bas) - an) - Math.abs(dkSaat(b.bas) - an))[0] || null;
+  }
+
   function dagildimDugmesi() { return kilitliDugme('sade-beyaz', 'Dağıldım, bırak', 30, () => odakBitir(true)); }
 
   async function odakBitir(dagildi) {
@@ -1500,7 +1588,7 @@
       bag('Toplantılar', '/toplanti/', 'takvim'),
       crm ? bag('Nexus CRM', crm + '/merkez/benim', 'işlerim') : null,
       bag('Dijital kart', '/', 'randevu linki'),
-      secenek('iPhone kestirmeleri', kestirmeSayfasi, 'sesle ekle · Instagram engeli'),
+      secenek('iPhone kestirmeleri', kestirmeSayfasi, 'sesle ekle · Instagram · alarm · su'),
       secenek('Haftalık derin hedef', hedefSayfasi, `${D.ayarlar.haftalikDerinHedef} sa`),
       secenek('Yedeği indir', () => { sayfaKapat(); yedekIndir(); }, 'JSON'),
       secenek('Çıkış yap', async () => { sayfaKapat(); await silmeyiGonder(); await istek('/cikis', {}); navigator.serviceWorker?.controller?.postMessage('veriyi-sil'); girisGoster('Çıkış yapıldı.'); }, null, 'tehlike'),
@@ -1545,6 +1633,25 @@
         '“Eğer” ekle → URL’nin İçeriği · şu değildir · hayir',
         'Eğer’in içine “URL’leri Aç” ekle → URL olarak “URL’nin İçeriği”ni seç. Bitti.',
         'Günün dersi bitmediyse ders, odak sürüyorsa plan açılır; ikisi de yoksa Instagram açık kalır.'),
+
+      el('p', { class: 'ara-baslik', text: '3 · Plan alarmları (blok saatinde çalar)' }),
+      kopya('Adres', kok + '/api/plan/alarmlar'),
+      kopya('Alarm kapanınca açılacak', kok + '/plan/?alarm=1'),
+      adimlar(
+        'Otomasyon → + → Günün Saati → 07:00 · Her Gün → Hemen Çalıştır.',
+        '“URL’nin İçeriğini Al” → alarm adresi → Başlıklar: “Authorization” = anahtar.',
+        '“Her Biri İçin Tekrarla” → içine “Sözlük Değerini Al”: anahtar “saat”, sözlük “Tekrarlanan Öge”.',
+        'Altına “Alarm Oluştur”: zaman = Sözlük Değeri, etiket “Plan”.',
+        'İkinci otomasyon: + → Alarm → Durdurulduğunda → Herhangi → Hemen Çalıştır → “URL’leri Aç”: açılacak adres.',
+        'Gün içinde blok eklersen kestirmeyi bir kez daha çalıştır: yalnız yeni blokları kurar.'),
+
+      el('p', { class: 'ara-baslik', text: '4 · Su · kreatin · kalori' }),
+      kopya('Adres', kok + '/api/plan/saglik'),
+      adimlar(
+        'Su: “URL’nin İçeriğini Al” → adres → POST → Başlık Authorization = anahtar → JSON: su = 1. Ardından “Bildirim Göster: URL’nin İçeriği”.',
+        'Kreatin: aynısı, JSON: kreatin = true (Boole).',
+        'Kalori kestirmesinin sonuna: aynı adres, JSON: kalori = İlk Öge, protein = Son Öge.',
+        'Hepsini Ana Ekrana ya da Eylem Düğmesi / Arkaya Dokun’a ekle.'),
       secenek('Kapat', sayfaKapat, null, 'sade'));
   }
 
@@ -1724,10 +1831,12 @@
       veriAl(r.v);
       ciz();
       senkronBaslat();
-      if (new URLSearchParams(location.search).get('hafta') === 'kur') {   // ana ekran kısayolu
-        history.replaceState(null, '', location.pathname);
-        haftaKurSayfasi();
-      }
+      const q = new URLSearchParams(location.search);
+      const kapidan = q.get('kapi') === 'instagram';       // Instagram kapısı (odaktayken)
+      const alarmdan = q.has('alarm');                     // alarm kapandı → o bloğun odağı
+      const odakIstenen = q.get('odak');                   // Telegram "Şimdi başla"
+      if (q.get('hafta') === 'kur') haftaKurSayfasi();     // ana ekran kısayolu
+      if (q.toString()) history.replaceState(null, '', location.pathname);
       disYukle();
       let o = acikOdak();
       if (!o && D.odak) {                              // odak başka yerde (ana ekran uygulaması) başladı
@@ -1735,7 +1844,14 @@
         o = { baslangic: bas, hedefDk: Math.max(5, Math.round((bitis - bas) / 60e3) - 30), baslik: D.odak.baslik, gorevId: null, gun: bugun() };
         depoYaz('dc_odak', JSON.stringify(o));
       }
-      if (o) odakGoster(o);                            // yarım kalan odak seansı geri gelir
+      if (o) { odakGoster(o, kapidan); return; }        // yarım kalan odak seansı geri gelir
+      if (odakIstenen) {
+        const g = bul(odakIstenen);
+        if (g && !g.bitti) odakBaslat(g); else bildir('Bu iş bitmiş ya da silinmiş');
+      } else if (alarmdan) {
+        const g = alarmBlogu();
+        if (g) odakBaslat(g); else bildir('Şu an saati gelen blok yok');
+      }
       return;
     }
     if (r.durum === 401) return;

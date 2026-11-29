@@ -24,7 +24,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { istanbulParcalari } from './takvim.mjs';
-import { planGorevleri, planGunOzeti } from './plan.mjs';
+import { planGorevleri, planGunOzeti, planBaslamayanBloklar, saglikMetni } from './plan.mjs';
 import { yaklasanToplantilar } from './toplanti.mjs';
 import { dersBugunSayisi } from './ders.mjs';
 
@@ -85,10 +85,11 @@ function kayitOku() {
     const v = JSON.parse(fs.readFileSync(kayitDosyasi(), 'utf8'));
     kayitBellek = {
       sabah: typeof v.sabah === 'string' ? v.sabah : null, aksam: typeof v.aksam === 'string' ? v.aksam : null,
-      toplanti: Array.isArray(v.toplanti) ? v.toplanti.filter((x) => typeof x === 'string').slice(-200) : []
+      toplanti: Array.isArray(v.toplanti) ? v.toplanti.filter((x) => typeof x === 'string').slice(-200) : [],
+      durt: Array.isArray(v.durt) ? v.durt.filter((x) => typeof x === 'string').slice(-200) : []
     };
   } catch {
-    kayitBellek = { sabah: null, aksam: null, toplanti: [] };
+    kayitBellek = { sabah: null, aksam: null, toplanti: [], durt: [] };
   }
   return kayitBellek;
 }
@@ -178,6 +179,7 @@ export function aksamMetni(bugun, yarin, ozet = null) {
   const satirlar = [];
   if (bugun.length) satirlar.push(`Bugün ${bugun.filter((g) => g.bitti).length}/${bugun.length} iş bitti.`);
   if (ozet && ozet.aliskanlik) satirlar.push(aliskanlikSatiri(ozet.aliskanlik));
+  if (ozet && ozet.saglik) satirlar.push(saglikMetni(ozet.saglik));
   const uc = ucu(yarin);
   if (uc.length >= 3) {
     satirlar.push("Yarın hazır ✓");
@@ -190,6 +192,11 @@ export function aksamMetni(bugun, yarin, ozet = null) {
     }
   }
   return satirlar.join('\n');
+}
+
+/** Başlamayan saat bloğu için kısa dürtme. */
+export function durtmeMetni(b) {
+  return `${b.bas} bloğu başlamadı: ${b.baslik}\nŞimdi başla — tek tur, en çok 90 dk.`;
 }
 
 /* ---------- gönderim ---------- */
@@ -261,6 +268,23 @@ export async function hatirlatKontrol(simdi = new Date()) {
           giden.push('toplanti');
         } catch (h) {
           if (hataGunu.toplanti !== gun) { hataGunu.toplanti = gun; console.error('[hatirlatma] toplanti', String((h && h.message) || h).slice(0, 120)); }
+        }
+      }
+    }
+    // Dürtme: blok saati gelip 10 dk geçti, odak başlamadı → bir kez "Şimdi başla".
+    const gec = Number.isFinite(Number(process.env.HATIRLAT_DURT)) && process.env.HATIRLAT_DURT !== ''
+      ? Number(process.env.HATIRLAT_DURT) : 10;
+    if (gec > 0) {
+      for (const b of await planBaslamayanBloklar(simdi, gec).catch(() => [])) {
+        const anahtar = `${gun}@${b.id}@${b.bas}`;
+        const kayit = kayitOku();
+        if ((kayit.durt || []).includes(anahtar)) continue;
+        try {
+          await gonder(durtmeMetni(b), { text: 'Şimdi başla', url: planAdresi() + '?odak=' + encodeURIComponent(b.id) });
+          await kayitYaz({ ...kayit, durt: [...(kayit.durt || []), anahtar].slice(-200) });
+          giden.push('durt');
+        } catch (h) {
+          if (hataGunu.durt !== gun) { hataGunu.durt = gun; console.error('[hatirlatma] durt', String((h && h.message) || h).slice(0, 120)); }
         }
       }
     }
