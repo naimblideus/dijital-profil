@@ -143,6 +143,8 @@
     crm: { durum: 'yukleniyor', isler: [] },     // CRM'den bugünkü işlerim
     toplantilar: [],                             // takvimdeki kişili toplantılar (kart randevuları dahil)
     crmHepsi: false,
+    oturumlar: null,                             // bilgisayardaki Claude oturumları { zaman, liste } (hat/plan-akil.mjs)
+    oturumHepsi: false,
     odak: null,                                  // sunucudaki süren odak (Instagram kestirmesi bunu sorar)
     takvimAyna: false,                           // saatli işler Google Takvim'e de yazılıyor mu
     hedefHaftalar: [],                           // [{ bas: Pazartesi, hedefler: [≤3], kuruldu }] — "Haftayı kur"
@@ -233,6 +235,7 @@
     D.guncellendi = v.guncellendi || null;
     D.odak = v.odak || null;
     D.takvimAyna = v.takvimAyna === true;
+    D.oturumlar = v.oturumlar && Array.isArray(v.oturumlar.liste) ? v.oturumlar : null;
     D.hedefHaftalar = Array.isArray(v.hedefHaftalar) ? v.hedefHaftalar : [];
     D.aliskanlik = v.aliskanlik && typeof v.aliskanlik === 'object' ? v.aliskanlik : {};
     D.saglik = v.saglik && typeof v.saglik === 'object' ? v.saglik : {};
@@ -708,6 +711,7 @@
       } else if (D.crm.durum === 'bekliyor') {
         parca.push(el('p', { class: 'bolum-not', text: 'CRM bağlantısı yayın bekliyor.' }));
       }
+      parca.push(...oturumParcasi());
     }
     if (!parca.length) {
       parca.push(el('div', { class: 'grup' }, el('div', { class: 'satir bos-satir' },
@@ -718,6 +722,34 @@
         onerili.length ? `Önerileri gör · ${siniflanmamis.length}` : `Sınıflandır · ${siniflanmamis.length}`)
       : acik.length ? el('small', { text: `${acik.length} açık` }) : null;
     return bolum('Yapılacaklar', sag, ...parca);
+  }
+
+  /* --- Claude oturumları: tek satırda katlı; önce seni bekleyenler --- */
+  const OTURUM_ROZET = { bekliyor: 'Seni bekliyor', pr: 'Açık PR', okunmadi: 'Okunmadı' };
+  function oturumParcasi() {
+    const o = D.oturumlar;
+    if (!o || !o.liste.length) return [];
+    const sira = { bekliyor: 0, pr: 1, okunmadi: 2 };
+    const liste = o.liste.slice().sort((a, b) => sira[a.durum] - sira[b.durum]);
+    const bekleyen = liste.filter((x) => x.durum === 'bekliyor').length;
+    const eski = Date.now() - Date.parse(o.zaman) > 2 * 3600e3;
+    const yazi = bekleyen ? `Claude’da ${bekleyen} oturum seni bekliyor` : `Claude’da ${liste.length} oturuma bakılacak`;
+    const ac = el('button', { class: 'crm-ac', type: 'button', 'aria-expanded': String(D.oturumHepsi), onclick: () => { D.oturumHepsi = !D.oturumHepsi; ciz(); } },
+      el('span', { text: yazi }), el('small', { text: D.oturumHepsi ? 'Gizle' : 'Göster' }));
+    if (!D.oturumHepsi) return [ac];
+    return [ac,
+      el('p', { class: 'bolum-not', style: 'margin:0 4px 8px', text: eski ? 'Bilgisayar bir süredir göndermiyor; liste eski olabilir.' : 'Artıya dokun, bugüne iş olarak al' }),
+      el('div', { class: 'grup' }, liste.map((x) => el('div', { class: 'satir' },
+        el('span', { class: 'metin' }, el('span', { class: 'baslik', text: x.baslik }),
+          el('span', { class: 'alt' }, el('span', { class: 'rozet ' + (x.durum === 'bekliyor' ? 'dogrula' : 'oneri'), text: OTURUM_ROZET[x.durum] }),
+            x.grup ? el('span', { text: x.grup }) : null)),
+        el('button', { class: 'sag-dugme ekle-dugme', type: 'button', 'aria-label': 'Bugüne al: ' + x.baslik, onclick: () => oturumAl(x) }, ikon('arti')))))];
+  }
+  async function oturumAl(x) {
+    const baslik = x.baslik.replace(/\|/g, '/').replace(/[⟨⟩]/g, '');
+    const fiil = x.durum === 'bekliyor' ? 'cevap ver' : x.durum === 'pr' ? 'PR’a bak' : 'sonucuna bak';
+    const g = await ekleSunucu(`Claude: ${baslik} — ${fiil} | 10`, bugun());
+    if (g) bildir('Bugüne alındı');
   }
 
   function crmSatiri(i) {

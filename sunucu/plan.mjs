@@ -42,7 +42,7 @@ const SURUM = String(process.env.SOURCE_COMMIT || process.env.COOLIFY_CONTAINER_
 /** Gövde sınırı yola göre: plan.md yüklemesi büyük olabilir, gerisi küçük. */
 export function planGovdeSiniri(yol) {
   if (yol === '/api/plan/yukle') return YUKLEME_SINIRI;
-  if (yol === '/api/plan/kuyruk' || yol === '/api/plan/kafa') return 64 * 1024;   // uzun "kafamdakiler" dökümü
+  if (yol === '/api/plan/kuyruk' || yol === '/api/plan/kafa' || yol === '/api/plan/oturumlar') return 64 * 1024;   // uzun "kafamdakiler" dökümü
   return ISLEM_SINIRI;
 }
 
@@ -91,7 +91,8 @@ function bosDurum() {
     aliskanlik: {},     // gün → elle işaretlenen alışkanlıklar (hareket, derin); gerisi veriden hesaplanır
     kapiIzni: null,     // ISO: odaktayken "Yine de Instagram'a geç" verildi; o ana kadar kapı engellemez
     saglik: {},         // gün → { su, kreatin, kalori, protein }
-    alarmVerildi: {}    // gün → ['id@bas'] — alarm kestirmesine verilmiş bloklar (ikinci kez kurulmasın)
+    alarmVerildi: {},   // gün → ['id@bas'] — alarm kestirmesine verilmiş bloklar (ikinci kez kurulmasın)
+    oturumlar: null     // { zaman, liste: [{ id, baslik, durum, grup }] } — bilgisayardaki Claude oturumları (hat/plan-akil.mjs)
   };
 }
 
@@ -239,7 +240,33 @@ function gecerliDurum(v) {
       if (l.length) d.aliskanlik[gun] = [...new Set(l)];
     }
   }
+  d.oturumlar = oturumlarTemizle(v.oturumlar);
   return d;
+}
+
+/* ======================= Claude oturumları =======================
+   Bilgisayardaki görev (hat/plan-akil.mjs) birkaç dakikada bir masaüstü uygulamasındaki oturumların
+   durumunu gönderir. Yalnız başlık + durum gelir; klasör, konuşma ya da içerik gelmez.
+     bekliyor  oturum bir cevap ya da onay bekliyor      okunmadi  bitti ama sonucuna bakılmadı
+     pr        açık bir PR'ı var                         */
+export const OTURUM_DURUMLARI = ['bekliyor', 'okunmadi', 'pr'];
+const OTURUM_ID = /^local_[0-9a-f-]{8,40}$/;
+
+export function oturumlarTemizle(v) {
+  if (!v || typeof v !== 'object' || !Array.isArray(v.liste)) return null;
+  const zaman = typeof v.zaman === 'string' && !Number.isNaN(Date.parse(v.zaman)) ? v.zaman : null;
+  if (!zaman) return null;
+  const tek = (x, n) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+  const liste = v.liste
+    .filter((o) => o && typeof o.id === 'string' && OTURUM_ID.test(o.id) && OTURUM_DURUMLARI.includes(o.durum))
+    .map((o) => ({ id: o.id, baslik: tek(o.baslik, 140) || 'Adsız oturum', durum: o.durum, grup: tek(o.grup, 60) || null }))
+    .slice(0, 40);
+  return { zaman, liste };
+}
+
+/** Bilgisayar 2 saattir göndermiyorsa liste eskidir (Telegram'a konmaz). */
+export function oturumlarGuncelMi(o, simdi = Date.now()) {
+  return Boolean(o && simdi - Date.parse(o.zaman) < 2 * 3600e3);
 }
 
 /** Odak sürüyor mu? Süresi geçmiş kayıt "sürmüyor" sayılır. */
@@ -521,7 +548,10 @@ export async function planGunOzeti(gun) {
   const d = yukle().durum;
   const hb = haftaBasi(gun);
   const h = d.hedefHaftalar.find((x) => x.bas === hb);
-  return { aliskanlik: gunAliskanliklari(d, gun), hedefler: h ? h.hedefler.slice() : [], saglik: d.saglik[gun] ? { ...d.saglik[gun] } : null };
+  return {
+    aliskanlik: gunAliskanliklari(d, gun), hedefler: h ? h.hedefler.slice() : [], saglik: d.saglik[gun] ? { ...d.saglik[gun] } : null,
+    oturumlar: oturumlarGuncelMi(d.oturumlar) ? d.oturumlar.liste.map((o) => ({ ...o })) : null
+  };
 }
 
 /** Instagram kapısı: odaktayken kurucu "Yine de geç" dediyse kısa bir süre engellenmez. */
@@ -862,7 +892,8 @@ export async function planIstegi(ctx) {
           kapanislar: b.durum.kapanislar, ayarlar: b.durum.ayarlar,
           hedefHaftalar: b.durum.hedefHaftalar, aliskanlik: b.durum.aliskanlik, saglik: b.durum.saglik,
           odak: odakSuruyor(b.durum) ? b.durum.odak : null,
-          takvimAyna: aynaAcikMi()
+          takvimAyna: aynaAcikMi(),
+          oturumlar: b.durum.oturumlar
         });
       }
       case '/api/plan/kestirme': {
@@ -1016,6 +1047,15 @@ export async function planIstegi(ctx) {
         });
         aynaTetikle();
         return cevap(200, { tamam: true, adet });
+      }
+      case '/api/plan/oturumlar': {
+        // Bilgisayardaki görev oturum durumlarını gönderir (Bearer PLAN_ANAHTAR). Her gönderim öncekinin yerine geçer.
+        if (ctx.yontem !== 'POST') return cevap(405, { sebep: 'yontem' });
+        if (!yetkili(ctx)) return cevap(401, { sebep: 'oturum' });
+        const o = oturumlarTemizle({ ...jsonGovde(ctx), zaman: new Date().toISOString() });
+        if (!o) throw new PlanHatasi(400, 'liste');
+        await degistir((d) => { d.oturumlar = o; });
+        return cevap(200, { tamam: true, adet: o.liste.length });
       }
       case '/api/plan/yukle': {
         if (ctx.yontem !== 'POST') return cevap(405, { sebep: 'yontem' });

@@ -4,6 +4,10 @@
      node hat/plan-akil.mjs           sürekli çalışır, 15 saniyede bir sıraya bakar
      node hat/plan-akil.mjs --bir     sıraya bir kez bakar ve çıkar
      node hat/plan-akil.mjs --dene "yarın üçte ahmet beyle görüşme, kabim sunumunu bitir"
+     node hat/plan-akil.mjs --oturumlar   plana gidecek Claude oturum listesini gösterir (göndermez)
+
+   Ayrıca 3 dakikada bir bu bilgisayardaki Claude oturumlarının durumunu (başlık + bekliyor/PR/okunmadı)
+   plana gönderir: hat/oturum-durumu.mjs. Plan ekranında "Yapılacaklar"ın altında, sabah Telegram'ında görünür.
 
    Ortam: PLAN_ANAHTAR (yoksa PLAN_ANAHTAR_DOSYA'daki "PLAN_ANAHTAR=" satırı okunur)
           PLAN_ADRES   (varsayılan https://naim.nextusservis.com)
@@ -13,10 +17,12 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { oturumlariTopla } from './oturum-durumu.mjs';
 
 const ADRES = (process.env.PLAN_ADRES || 'https://naim.nextusservis.com').replace(/\/+$/, '');
 const CLAUDE = process.env.CLAUDE_YOL || path.join(os.homedir(), '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude');
 const ARALIK_MS = 15_000;
+const OTURUM_ARALIK_MS = 3 * 60_000;
 
 function anahtar() {
   if (process.env.PLAN_ANAHTAR) return process.env.PLAN_ANAHTAR.trim();
@@ -95,18 +101,38 @@ async function tur(k) {
   return (b.bekleyen || []).length;
 }
 
+/** Claude oturumlarının durumunu plana yazar. Liste değişmediyse yine gönderir: sunucu "ne zaman" bilgisini tazeler. */
+async function oturumGonder(k) {
+  const liste = oturumlariTopla();
+  const y = await fetch(ADRES + '/api/plan/oturumlar', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ liste }), signal: AbortSignal.timeout(20_000)
+  });
+  if (!y.ok) throw new Error('oturumlar ' + y.status);
+  return liste.length;
+}
+
 const argv = process.argv.slice(2);
 if (argv[0] === '--dene') {
   const bugun = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
   const gunAdi = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', weekday: 'long' }).format(new Date());
   console.log(JSON.stringify(await claudeSor(girdi({ bugun, gunAdi, uclu: [] }, argv.slice(1).join(' '))), null, 2));
+} else if (argv[0] === '--oturumlar') {
+  for (const o of oturumlariTopla()) console.log(o.durum.padEnd(9), o.baslik);
 } else if (argv[0] === '--bir') {
-  console.log('bekleyen:', await tur(anahtar()));
+  const k = anahtar();
+  console.log('bekleyen:', await tur(k));
+  console.log('oturum:', await oturumGonder(k).catch((h) => String(h.message || h)));
 } else {
   const k = anahtar();
   console.log('plan aklı açık ·', ADRES);
+  let oturumZamani = 0;
   for (;;) {
     try { await tur(k); } catch (h) { console.error(new Date().toISOString(), String((h && h.message) || h).slice(0, 80)); }
+    if (Date.now() - oturumZamani >= OTURUM_ARALIK_MS) {
+      oturumZamani = Date.now();
+      try { await oturumGonder(k); } catch (h) { console.error(new Date().toISOString(), String((h && h.message) || h).slice(0, 80)); }
+    }
     await new Promise((r) => setTimeout(r, ARALIK_MS));
   }
 }

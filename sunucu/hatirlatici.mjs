@@ -27,6 +27,7 @@ import { istanbulParcalari } from './takvim.mjs';
 import { planGorevleri, planGunOzeti, planBaslamayanBloklar, saglikMetni } from './plan.mjs';
 import { yaklasanToplantilar } from './toplanti.mjs';
 import { dersBugunSayisi } from './ders.mjs';
+import { crmIsler } from './crm.mjs';
 
 const BURASI = path.dirname(fileURLToPath(import.meta.url));
 const PENCERE_DK = 90;
@@ -162,7 +163,36 @@ export function sabahMetni(bugun, toplantilar = [], dersSayisi = 0, ozet = null)
     toplantilar.forEach((t) => satirlar.push(`• ${saatYaz(t.bas)} ${toplantiAdi(t)}`));
   }
   if (dersSayisi) satirlar.push('', `Günün dersi: ${dersSayisi} kısa video hazır.`);
+  satirlar.push(...merkezSatirlari(ozet && ozet.merkez));
+  satirlar.push(...oturumSatirlari(ozet && ozet.oturumlar));
   return satirlar.join('\n');
+}
+
+/** Nexus Merkez: doğrulaman gereken, sana önerilen ve geciken işler (CRM /api/deepcore). */
+export function merkezSatirlari(isler) {
+  if (!Array.isArray(isler) || !isler.length) return [];
+  const say = (f) => isler.filter(f).length;
+  const dogrula = say((i) => i.tur === 'dogrula');
+  const oneri = say((i) => i.tur === 'oneri');
+  const gecikti = say((i) => i.gecikti);
+  const p = [dogrula ? `${dogrula} doğrulaman bekliyor` : '', oneri ? `${oneri} öneri` : '', gecikti ? `${gecikti} gecikmiş` : ''].filter(Boolean);
+  return p.length ? ['', `Merkez: ${p.join(' · ')}`] : [];
+}
+
+/** Claude oturumları: önce cevap bekleyenler (adıyla, en çok 3), sonra okunmamış ve PR sayısı. */
+export function oturumSatirlari(liste) {
+  if (!Array.isArray(liste) || !liste.length) return [];
+  const bekleyen = liste.filter((o) => o.durum === 'bekliyor');
+  const okunmadi = liste.filter((o) => o.durum === 'okunmadi').length;
+  const pr = liste.filter((o) => o.durum === 'pr').length;
+  const s = [''];
+  if (bekleyen.length) {
+    s.push(`Claude'da seni bekleyen ${bekleyen.length} oturum:`);
+    bekleyen.slice(0, 3).forEach((o) => s.push(`• ${o.baslik}`));
+  }
+  const diger = [okunmadi ? `${okunmadi} okunmamış sonuç` : '', pr ? `${pr} açık PR` : ''].filter(Boolean);
+  if (diger.length) s.push(`Claude: ${diger.join(' · ')}`);
+  return s.length > 1 ? s : [];
 }
 
 const ALISKANLIK_ADI = { plan: 'Sabah planı', derin: '90 dk derin', hareket: 'Hareket', kapanis: 'Günü kapat', hafta: 'Haftalık bakış' };
@@ -241,6 +271,7 @@ export async function hatirlatKontrol(simdi = new Date()) {
           : [];
         const ders = tur === 'sabah' ? await dersBugunSayisi() : 0;
         const ozet = await planGunOzeti(gun).catch(() => null);
+        if (ozet && tur === 'sabah') ozet.merkez = (await crmIsler().catch(() => ({ isler: [] }))).isler;
         const metin = tur === 'sabah' ? sabahMetni(bugun, gunun, ders, ozet) : aksamMetni(bugun, await planGorevleri(ertesiGun(gun)), ozet);
         await gonder(metin, null, ders ? { text: 'Dersi aç', url: kartKoku() + '/ders/' } : null);
         await kayitYaz({ ...kayit, [tur]: gun });
