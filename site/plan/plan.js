@@ -1617,6 +1617,7 @@
       secenek('Haftayı kur', haftaKurSayfasi, '3 hedef · günlere dağıt'),
       secenek('Yenile', async () => { sayfaKapat(); await Promise.all([senkron(true), disYukle()]); bildir('Güncel'); }),
       bag('Günün dersi', '/ders/', 'izle · uygula'),
+      bag('Network', '/network/', 'kimi hatırla · ne sor'),
       bag('Toplantılar', '/toplanti/', 'takvim'),
       crm ? bag('Nexus CRM', crm + '/merkez/benim', 'işlerim') : null,
       bag('Dijital kart', '/', 'randevu linki'),
@@ -1684,6 +1685,15 @@
         'Kreatin: aynısı, JSON: kreatin = true (Boole).',
         'Kalori kestirmesinin sonuna: aynı adres, JSON: kalori = İlk Öge, protein = Son Öge.',
         'Hepsini Ana Ekrana ya da Eylem Düğmesi / Arkaya Dokun’a ekle.'),
+
+      el('p', { class: 'ara-baslik', text: '5 · Network notu (görüşmeden sonra sesle)' }),
+      kopya('Adres', kok + '/api/network/not'),
+      kopya('Anahtar', 'Bearer ' + r.v.anahtar),
+      adimlar(
+        '“Kafama at” kestirmesini çoğalt, adını “Network notu” yap.',
+        'URL’yi bu adresle değiştir; başlık ve “metin” alanı aynı kalır.',
+        'Söylerken kişinin adıyla başla: “Ahmet Yılmaz’la kahve içtik, kızı üniversiteye başlamış…”',
+        'Not kişinin hafızasına düşer; ad listede yoksa yeni kişi açılır. Son görüşme o gün olur.'),
       secenek('Kapat', sayfaKapat, null, 'sade'));
   }
 

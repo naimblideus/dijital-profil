@@ -20,6 +20,7 @@ import { planAyristir, gorevSatiri, gecerliGun, anahtar } from './plan-ayristir.
 import { istanbulParcalari } from './takvim.mjs';
 import { aynala, aynaAcikMi } from './plan-takvim.mjs';
 import { isleriTemizle } from './akil.mjs';
+import { akilSunucuda } from './akil-durum.mjs';
 
 const BURASI = path.dirname(fileURLToPath(import.meta.url));
 
@@ -1014,6 +1015,7 @@ export async function planIstegi(ctx) {
           const GUNLER = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
           return cevap(200, {
             bugun, gunAdi: GUNLER[new Date(bugun + 'T12:00:00Z').getUTCDay()],
+            sunucuda: akilSunucuda(),        // true: sunucudaki işçi işliyor, bilgisayar sırayı ona bırakır
             uclu: d.gorevler.filter((g) => g.gun === bugun && g.ust && !g.bitti).map((g) => g.baslik).slice(0, 3),
             bekleyen: d.gorevler.filter((g) => g.bekliyor && !g.bitti).slice(0, 10).map((g) => ({ id: g.id, metin: g.ham || g.baslik }))
           });

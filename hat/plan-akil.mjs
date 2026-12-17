@@ -8,21 +8,27 @@
 
    Ayrıca 3 dakikada bir bu bilgisayardaki Claude oturumlarının durumunu (başlık + bekliyor/PR/okunmadı)
    plana gönderir: hat/oturum-durumu.mjs. Plan ekranında "Yapılacaklar"ın altında, sabah Telegram'ında görünür.
+   Her turda network notlarını da kişi hafızasına çevirir: hat/network-akil.mjs.
+   5 dakikada bir CEO ekranına bu bilgisayarın sayılarını yollar (Claude kullanımı, hatlar): hat/ceo-yerel.mjs.
 
    Ortam: PLAN_ANAHTAR (yoksa PLAN_ANAHTAR_DOSYA'daki "PLAN_ANAHTAR=" satırı okunur)
           PLAN_ADRES   (varsayılan https://naim.nextusservis.com)
-   Sıra boşken Claude çalışmaz. Bilgisayar kapalıysa işler planda bekler, açılınca sınıflanır. */
+   Sıra boşken Claude çalışmaz. Sunucuda CLAUDE_CODE_OAUTH_TOKEN tanımlıysa sıra orada işlenir (sunucu/akil-isci.mjs)
+   ve bu döngü sırayı ona bırakır; sunucunun girişi düşerse kendiliğinden devralır. */
 
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { claudeSor } from './claude-cagir.mjs';
 import { oturumlariTopla } from './oturum-durumu.mjs';
+import { networkTur } from './network-akil.mjs';
+import { ceoGonder } from './ceo-yerel.mjs';
 
 const ADRES = (process.env.PLAN_ADRES || 'https://naim.nextusservis.com').replace(/\/+$/, '');
-const CLAUDE = process.env.CLAUDE_YOL || path.join(os.homedir(), '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude');
 const ARALIK_MS = 15_000;
 const OTURUM_ARALIK_MS = 3 * 60_000;
+const CEO_ARALIK_MS = 5 * 60_000;
 
 function anahtar() {
   if (process.env.PLAN_ANAHTAR) return process.env.PLAN_ANAHTAR.trim();
@@ -51,30 +57,9 @@ Tek cümlede birden çok iş varsa ayır. Not uzun bir döküm olabilir (sayfala
 Yalnız şu biçimde JSON yaz, başka hiçbir şey yazma:
 {"isler":[{"baslik":"...","kadran":2,"gun":null,"bas":null,"bit":null}]}`;
 
-function claudeSor(metin) {
-  const bos = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-akil-'));   // boş klasör: proje bağlamı yüklenmez
-  const yasak = ['Bash', 'PowerShell', 'WebFetch', 'WebSearch', 'Write', 'Edit', 'NotebookEdit', 'Task', 'Agent', 'Skill', 'Read', 'Glob', 'Grep'];
-  const args = ['-p', '--model', process.env.AKIL_MODEL || 'sonnet', '--permission-mode', 'dontAsk', '--strict-mcp-config',
-    '--disallowedTools', yasak.join(','), '--output-format', 'json'];
-  return new Promise((coz) => {
-    const p = spawn(CLAUDE, args, { cwd: bos, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-    let cikti = '';
-    const sure = setTimeout(() => p.kill(), 120_000);
-    p.stdout.on('data', (x) => { cikti += x; });
-    p.stderr.on('data', () => {});
-    p.on('error', () => { clearTimeout(sure); coz(null); });
-    p.on('close', () => {
-      clearTimeout(sure);
-      fs.rmSync(bos, { recursive: true, force: true });
-      try {
-        const yazi = String(JSON.parse(cikti).result || '');
-        const a = yazi.indexOf('{'), b = yazi.lastIndexOf('}');
-        const v = JSON.parse(yazi.slice(a, b + 1));
-        coz(Array.isArray(v.isler) && v.isler.length ? v.isler : null);
-      } catch { coz(null); }
-    });
-    p.stdin.end(metin);
-  });
+async function planSor(metin) {
+  const v = await claudeSor(metin, 'plan-akil-');
+  return v && Array.isArray(v.isler) && v.isler.length ? v.isler : null;
 }
 
 const girdi = (b, metin) => [
@@ -84,15 +69,23 @@ const girdi = (b, metin) => [
   '', 'Not:', metin
 ].join('\n');
 
-async function tur(k) {
-  const y = await fetch(ADRES + '/api/plan/kuyruk', { headers: { Authorization: 'Bearer ' + k }, signal: AbortSignal.timeout(20_000) });
+/**
+ * Bir tur: bekleyen cümleleri alır, Claude'a ayırtır, geri yazar.
+ * Sunucudaki işçi (sunucu/akil-isci.mjs) çalışıyor ve sağlıklıysa sunucu `sunucuda: true` der; bilgisayar o zaman
+ * sırayı ona bırakır (aynı cümle iki kez ayrılmaz). Sunucunun girişi düşerse bilgisayar kendiliğinden devralır.
+ * @param {string} k PLAN_ANAHTAR
+ * @param {{ adres?: string, sunucu?: boolean }} [s] sunucu: true → çağıran sunucudaki işçidir
+ */
+export async function tur(k, { adres = ADRES, sunucu = false } = {}) {
+  const y = await fetch(adres + '/api/plan/kuyruk', { headers: { Authorization: 'Bearer ' + k }, signal: AbortSignal.timeout(20_000) });
   if (!y.ok) throw new Error('sıra ' + y.status);
   const b = await y.json();
+  if (b.sunucuda && !sunucu) return 0;
   for (const is of b.bekleyen || []) {
-    const isler = await claudeSor(girdi(b, is.metin));
+    const isler = await planSor(girdi(b, is.metin));
     // Claude cevap veremediyse (giriş düşmüş, ağ yok) işi sırada bırak: sonraki turda yeniden denenir.
     if (!isler) { console.error(new Date().toISOString(), 'cevap yok, sırada kaldı'); return 0; }
-    const g = await fetch(ADRES + '/api/plan/kuyruk', {
+    const g = await fetch(adres + '/api/plan/kuyruk', {
       method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: is.id, isler }), signal: AbortSignal.timeout(20_000)
     });
@@ -112,27 +105,39 @@ async function oturumGonder(k) {
   return liste.length;
 }
 
-const argv = process.argv.slice(2);
-if (argv[0] === '--dene') {
-  const bugun = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
-  const gunAdi = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', weekday: 'long' }).format(new Date());
-  console.log(JSON.stringify(await claudeSor(girdi({ bugun, gunAdi, uclu: [] }, argv.slice(1).join(' '))), null, 2));
-} else if (argv[0] === '--oturumlar') {
-  for (const o of oturumlariTopla()) console.log(o.durum.padEnd(9), o.baslik);
-} else if (argv[0] === '--bir') {
-  const k = anahtar();
-  console.log('bekleyen:', await tur(k));
-  console.log('oturum:', await oturumGonder(k).catch((h) => String(h.message || h)));
-} else {
-  const k = anahtar();
-  console.log('plan aklı açık ·', ADRES);
-  let oturumZamani = 0;
-  for (;;) {
-    try { await tur(k); } catch (h) { console.error(new Date().toISOString(), String((h && h.message) || h).slice(0, 80)); }
-    if (Date.now() - oturumZamani >= OTURUM_ARALIK_MS) {
-      oturumZamani = Date.now();
-      try { await oturumGonder(k); } catch (h) { console.error(new Date().toISOString(), String((h && h.message) || h).slice(0, 80)); }
+// Doğrudan çalıştırılınca döngü başlar; sunucudaki işçi yalnız `tur`u alır.
+const dogrudan = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+if (dogrudan) {
+  const argv = process.argv.slice(2);
+  if (argv[0] === '--dene') {
+    const bugun = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+    const gunAdi = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', weekday: 'long' }).format(new Date());
+    console.log(JSON.stringify(await planSor(girdi({ bugun, gunAdi, uclu: [] }, argv.slice(1).join(' '))), null, 2));
+  } else if (argv[0] === '--oturumlar') {
+    for (const o of oturumlariTopla()) console.log(o.durum.padEnd(9), o.baslik);
+  } else if (argv[0] === '--bir') {
+    const k = anahtar();
+    console.log('bekleyen:', await tur(k));
+    console.log('oturum:', await oturumGonder(k).catch((h) => String(h.message || h)));
+    console.log('network:', await networkTur(k).catch((h) => String(h.message || h)));
+    console.log('ceo:', await ceoGonder(k, ADRES).then(() => 'gönderildi', (h) => String(h.message || h)));
+  } else {
+    const k = anahtar();
+    console.log('plan aklı açık ·', ADRES);
+    let oturumZamani = 0;
+    let ceoZamani = 0;
+    for (;;) {
+      try { await tur(k); } catch (h) { console.error(new Date().toISOString(), String((h && h.message) || h).slice(0, 80)); }
+      try { await networkTur(k); } catch (h) { console.error(new Date().toISOString(), String((h && h.message) || h).slice(0, 80)); }
+      if (Date.now() - oturumZamani >= OTURUM_ARALIK_MS) {
+        oturumZamani = Date.now();
+        try { await oturumGonder(k); } catch (h) { console.error(new Date().toISOString(), String((h && h.message) || h).slice(0, 80)); }
+      }
+      if (Date.now() - ceoZamani >= CEO_ARALIK_MS) {
+        ceoZamani = Date.now();
+        try { await ceoGonder(k, ADRES); } catch (h) { console.error(new Date().toISOString(), 'ceo', String((h && h.message) || h).slice(0, 80)); }
+      }
+      await new Promise((r) => setTimeout(r, ARALIK_MS));
     }
-    await new Promise((r) => setTimeout(r, ARALIK_MS));
   }
 }

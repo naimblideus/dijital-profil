@@ -6,13 +6,16 @@
      node test/yerel.mjs [port] --toplanti            /toplanti: sahte Google + sahte CRM + örnek toplantılar
                                                        (şifre: yerel-sifre; --crmsiz ile CRM kapalı)
      node test/yerel.mjs [port] --ders=video.mp4      /ders: örnek dersler, hepsi verilen videoyla
-                                                       (şifre: yerel-sifre) */
+                                                       (şifre: yerel-sifre)
+     node test/yerel.mjs [port] --network             /network: uydurma örnek kişiler (şifre: yerel-sifre)
+     node test/yerel.mjs [port] --ceo                 /ceo: sahte Merkez + bu bilgisayarın gerçek sayıları (şifre: yerel-sifre) */
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { sahteGoogleBaslat } from './sahte-google.mjs';
 import { sahteCrmBaslat } from './sahte-crm.mjs';
+import { sahteMerkezBaslat } from './sahte-merkez.mjs';
 import { sunucuOlustur } from '../sunucu/sunucu.mjs';
 import { istanbulDan, istanbulParcalari } from '../sunucu/takvim.mjs';
 
@@ -21,7 +24,9 @@ const takvimsiz = process.argv.includes('--takvimsiz');
 const planArg = process.argv.find((a) => a === '--plan' || a.startsWith('--plan='));
 const toplantiKipi = process.argv.includes('--toplanti');
 const dersArg = process.argv.find((a) => a.startsWith('--ders='));
-if (planArg || toplantiKipi || dersArg) {
+const networkKipi = process.argv.includes('--network');
+const ceoKipi = process.argv.includes('--ceo');
+if (planArg || toplantiKipi || dersArg || networkKipi || ceoKipi) {
   Object.assign(process.env, {
     PLAN_SIFRE: 'yerel-sifre',
     PLAN_ANAHTAR: 'yerel-anahtar-yalniz-bu-makinede-0',
@@ -109,9 +114,47 @@ async function ornekDersler() {
   console.log(`[yerel] dersler: ${kok}/ders/ · şifre: yerel-sifre`);
 }
 
+/** Ekranda görülecek uydurma kişiler: biri ayrıştırılmış, biri ayrıştırılmayı bekliyor. */
+async function ornekNetwork() {
+  const kok = `http://localhost:${port}/api/network`;
+  const yetki = { Authorization: 'Bearer ' + process.env.PLAN_ANAHTAR, 'Content-Type': 'application/json' };
+  const post = async (yol, govde) => (await fetch(kok + yol, { method: 'POST', headers: yetki, body: JSON.stringify(govde) })).json();
+  const gun = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
+  const ay = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(5, 10);
+  const a = (await post('/kisi', { ad: 'Deniz Örnek', sirket: 'Örnek Makine', unvan: 'Kurucu', sektor: 'Üretim', telefon: '0500 000 00 01',
+    nerede: 'Bir girişimcilik etkinliğinde', yakinlik: 'yakin', sonTemas: gun(-41), dogum: ay(3) })).kisi;
+  await post('/not', { kisiId: a.id, metin: 'Kahve içtik. Kızı Elif bu yıl üniversiteye başladı, mimarlık. Hafta sonları maratona hazırlanıyor. Yeni bir fabrika için yatırımcı arıyor.' });
+  await post('/kisi', { id: a.id, sonTemas: gun(-41) });     // not bugünü yazar; örnekte eski görüşme görünsün
+  const sira = await (await fetch(kok + '/kuyruk', { headers: yetki })).json();
+  for (const b of sira.bekleyen) {
+    await post('/kuyruk', { id: b.id, hafiza: {
+      deger: [{ metin: 'Ailesine çok düşkün' }], ilgi: [{ metin: 'Maratona hazırlanıyor' }],
+      hedef: [{ metin: 'Yeni fabrika için yatırımcı arıyor' }], hayat: [{ metin: 'Kızı Elif bu yıl mimarlık okumaya başladı' }]
+    }, sorulacak: [{ metin: "Elif'in ilk dönemi nasıl geçti?", gun: gun(-1) }, { metin: 'Yatırımcı görüşmeleri ilerledi mi?', gun: null }] });
+  }
+  const b = (await post('/kisi', { ad: 'Kaan Deneme', sirket: 'Deneme Yazılım', yakinlik: 'tanidik', sonTemas: gun(-12) })).kisi;
+  await post('/not', { kisiId: b.id, metin: 'Etkinlikte tanıştık, satranç oynuyor, şirketini büyütmek için satış müdürü arıyor.' });
+  await post('/kisi', { ad: 'Selin Sınama', sirket: 'Sınama Lojistik', yakinlik: 'yeni' });
+  console.log(`[yerel] network: http://localhost:${port}/network/ · şifre: yerel-sifre`);
+}
+
+if (ceoKipi) {
+  const m = await sahteMerkezBaslat();
+  Object.assign(process.env, { MERKEZ_MCP_URL: m.kok, MERKEZ_MCP_ANAHTAR: m.anahtar, NEXUS_CRM_URL: 'https://crm.ornek.test', NEXUS_CRM_KISI: 'Kurucu Örnek' });
+}
+
+/** Bu bilgisayarın gerçek Claude ve hat sayıları (yalnız sayı; yerel sunucudan dışarı çıkmaz). */
+async function ornekCeo() {
+  const { ceoGonder } = await import('../hat/ceo-yerel.mjs');
+  await ceoGonder(process.env.PLAN_ANAHTAR, `http://localhost:${port}`);
+  console.log(`[yerel] ceo: http://localhost:${port}/ceo/ · şifre: yerel-sifre`);
+}
+
 sunucuOlustur().listen(port, async () => {
   console.log(`[yerel] http://localhost:${port} · ${not}`);
   if (dersArg) await ornekDersler();
+  if (networkKipi) await ornekNetwork();
+  if (ceoKipi) await ornekCeo();
   if (toplantiKipi) {
     if (google) await ornekToplantilar();
     console.log(`[yerel] toplantılar: http://localhost:${port}/toplanti/ · şifre: yerel-sifre · CRM: ${process.env.NEXUS_CRM_URL ? 'sahte' : 'kapalı'}`);

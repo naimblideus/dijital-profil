@@ -55,6 +55,17 @@ da "hepsini onayla" ile onaylanır (silme önerisi toplu onaylanmaz). Bilgisayar
 durur, açılınca sınıflanır. Görevi bir kez kur: `pwsh -File hat\plan-akil-gorev-kur.ps1`
 (elle deneme: `node hat/plan-akil.mjs --dene "yarın üçte Ahmet Bey'le görüşme"`).
 
+**Bilgisayar kapalıyken de: sunucudaki akıl işçisi.** Coolify'da `CLAUDE_CODE_OAUTH_TOKEN` tanımlıysa
+sunucu aynı kodu (`sunucu/akil-isci.mjs`) kendisi çalıştırır: "Kafama at" sırası ve network notları 15
+saniyede bir sunucuda işlenir. Bilgisayardaki görev bunu görür (`sunucuda: true`) ve sırayı bırakır, aynı
+cümle iki kez ayrılmaz; oturum durumu ve CEO sayıları gibi bilgisayara özgü işler bilgisayarda kalır.
+Sunucudaki giriş düşerse (art arda 3 başarısız çağrı) sıra kendiliğinden bilgisayara döner ve Telegram'a
+bir kez ne yapılacağı yazılır. Kurulum:
+1. Bilgisayarda `claude setup-token` → tarayıcıda onayla → `sk-ant-oat…` ile başlayan 1 yıllık anahtar.
+2. Coolify → Environment Variables: `CLAUDE_CODE_OAUTH_TOKEN` = anahtar, `CLAUDE_ANAHTAR_BITIS` = bugünden
+   1 yıl sonrası (YYYY-AA-GG; son 14 günde her gün Telegram'dan hatırlatır). Yeniden dağıt.
+3. Günlükte `[akil] açık: sıra sunucuda işlenir` görünür.
+
 ### Görüşmeler
 
 Takvimdeki kişili her toplantı (kart randevuları dahil) planda **Görüşmeler** bölümünde ve Saatler'de
@@ -165,6 +176,24 @@ node test/yerel.mjs 3093 --toplanti           # sahte Google + sahte CRM + örne
 node test/yerel.mjs 3093 --toplanti --crmsiz  # CRM kapalıyken
 ```
 
+## Komuta (CEO ekranı) — `/ceo`
+
+Şirketin tek ekranı, plan şifresiyle: **Şimdi bak** (geciken iş, onay bekleyen öneri, boşta kalan birim, sessiz satış,
+yanıt vermeyen ürün, hata veren PC hattı…), **Ekip ve birimler** (7 hat + teknik ürün ekipleri, kişi kişi açık/geciken iş,
+eğitimde nerede), **İşler** (bekleyen işi kişiye **Ver**, teslimi gerekçesiyle **Geri çevir**, geciken işte **Dürt**),
+**Dijital çalışanlar** (Usta Akıl karnesi ve gece özeti, bilgisayardaki Nextus hatları, Claude oturumların, ekibin YZ
+oturumları), **Claude kullanımı** (30 gün, gün/model/proje başına token) ve **Satış ve ürünler**.
+Öneri onayı ve doğrulama Merkez'de kalır; ekran oraya bağlantı verir. Ekibe Telegram mesajı göndermeden önce metin gösterilir.
+
+- **Merkez:** Merkez → Anahtarlar'dan kendi adına **YONETICI** rolünde anahtar aç → Coolify'da `MERKEZ_MCP_ANAHTAR`
+  (adres `NEXUS_CRM_URL` + `/api/mcp`; başka adres için `MERKEZ_MCP_URL`). Yoksa ekran açılır, Merkez tarafı "bağlı değil" der.
+- **Bilgisayar:** Plan Aklı 5 dakikada bir `hat/ceo-yerel.mjs` ile sayıları yollar (yalnız sayı ve ad; konuşma ve istem gitmez).
+  Elle bakmak: `node hat/ceo-yerel.mjs` · elle göndermek: `node hat/ceo-yerel.mjs --gonder`.
+
+```bash
+node test/yerel.mjs 3094 --takvimsiz --ceo   # sahte Merkez + bu bilgisayarın gerçek sayıları, şifre: yerel-sifre
+```
+
 ## Yerelde
 
 ```bash
@@ -217,6 +246,9 @@ Domains `https://naim.nextusservis.com`. Plan için **Storages → Volume Mount 
 | `HATIRLAT_TOPLANTI` | hayır | Toplantıdan kaç dakika önce Telegram'dan haber verilsin; varsayılan `15`, `0` kapatır |
 | `PLAN_TAKVIM` | hayır | `kapali` yazılırsa saatli plan işleri Google Takvim'e yazılmaz |
 | `KART_ADRESI` | hayır | Randevu linkinin kökü; varsayılan `https://naim.nextusservis.com/` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | sunucuda akıl için | `claude setup-token` çıktısı (1 yıl). Yoksa sıra yalnız bilgisayarda işlenir |
+| `CLAUDE_ANAHTAR_BITIS` | hayır | Anahtarın bitiş günü (YYYY-AA-GG); son 14 günde Telegram hatırlatması |
+| `AKIL_ISCI` | hayır | `kapali` yazılırsa anahtar dursa da sunucudaki işçi çalışmaz |
 
 Google bulut projesinde OAuth onay ekranı **yayında (In production)** olmalı; "Testing"
 durumunda yenileme jetonu 7 günde ölür.

@@ -60,6 +60,29 @@ export function oturumDurumu(o, simdi = Date.now()) {
   return { id: o.sessionId, baslik: String(o.title || '').slice(0, 140), durum, _son: son };
 }
 
+/** CEO ekranı için sayılar: son 14 günün oturumu, şu an çalışan (son 15 dk'da hareketli, sıra sende değil)
+    ve durum başına. Başlık yok, yalnız sayı. */
+export function oturumSayilari(simdi = Date.now()) {
+  const say = { toplam: 0, calisiyor: 0, bekliyor: 0, pr: 0, okunmadi: 0 };
+  const gorulen = new Set();
+  for (const k of kayitKlasorleri()) {
+    for (const f of kayitDosyalari(k)) {
+      let o;
+      try { o = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { continue; }
+      if (!o || typeof o.sessionId !== 'string' || gorulen.has(o.sessionId)) continue;
+      if (o.isArchived === true || o.sideChat === true) continue;
+      const son = sayi(o.lastActivityAt);
+      if (!son || simdi - son > EN_ESKI_GUN * GUN) continue;
+      gorulen.add(o.sessionId);
+      say.toplam++;
+      if (sayi(o.latestUserFrameAt) > sayi(o.lastTurnEdgeAt) && simdi - son < 15 * 60e3) say.calisiyor++;
+      const d = oturumDurumu(o, simdi);
+      if (d) say[d.durum]++;
+    }
+  }
+  return say;
+}
+
 /** Bütün oturumlar → plana gidecek liste (önce bekleyenler, sonra en yeni). */
 export function oturumlariTopla(simdi = Date.now()) {
   const gorulen = new Map();

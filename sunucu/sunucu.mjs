@@ -1,4 +1,5 @@
-/* Dijital profil sunucusu — statik site + iki takvim ucu + DeepCore planı (/plan) + toplantılar (/toplanti).
+/* Dijital profil sunucusu — statik site + iki takvim ucu + DeepCore planı (/plan) + toplantılar (/toplanti)
+   + günün dersi (/ders) + network hafızası (/network) + CEO komuta ekranı (/ceo).
    Harici paket yok.
    Çalıştır:  node sunucu/sunucu.mjs   (PORT varsayılan 3000) */
 
@@ -11,7 +12,10 @@ import randevu from './randevu.mjs';
 import { planIstegi, planGovdeSiniri, planAynasiBaslat } from './plan.mjs';
 import { toplantiIstegi, toplantiGovdeSiniri } from './toplanti.mjs';
 import { dersIstegi, dersGovdeSiniri, dersVideoDosyasi, dersVideoAl } from './ders.mjs';
+import { networkIstegi, networkGovdeSiniri } from './network.mjs';
+import { ceoIstegi, ceoGovdeSiniri } from './ceo.mjs';
 import { hatirlaticiBaslat } from './hatirlatici.mjs';
+import { akilIsciBaslat } from './akil-isci.mjs';
 
 const BURASI = path.dirname(fileURLToPath(import.meta.url));
 const KOK = path.resolve(process.env.SITE_KOK || path.join(BURASI, '..', 'site'));
@@ -165,6 +169,32 @@ async function dersAdaptoru(istek, cevap, urlYolu) {
   yaz(cevap, s.durum, s.basliklar, s.govde);
 }
 
+/** Network uçları da plan girişini paylaşır. */
+async function networkAdaptoru(istek, cevap, urlYolu) {
+  let govde;
+  if (istek.method === 'POST') {
+    try { govde = await govdeOku(istek, networkGovdeSiniri(urlYolu)); }
+    catch (h) { json(cevap, h.durum || 400, { sebep: h.durum === 413 ? 'buyuk' : 'govde' }); return; }
+  }
+  const s = await networkIstegi({
+    yontem: istek.method, yol: urlYolu, basliklar: istek.headers, govde, ip: istemciAdresi(istek)
+  });
+  yaz(cevap, s.durum, s.basliklar, s.govde);
+}
+
+/** CEO uçları da plan girişini paylaşır; /api/ceo/durum?tazele=1 önbelleği atlar. */
+async function ceoAdaptoru(istek, cevap, urlYolu) {
+  let govde;
+  if (istek.method === 'POST') {
+    try { govde = await govdeOku(istek, ceoGovdeSiniri(urlYolu)); }
+    catch (h) { json(cevap, h.durum || 400, { sebep: h.durum === 413 ? 'buyuk' : 'govde' }); return; }
+  }
+  const s = await ceoIstegi({
+    yontem: istek.method, yol: urlYolu, sorgu: new URL(istek.url, 'http://yerel').search, basliklar: istek.headers, govde
+  });
+  yaz(cevap, s.durum, s.basliklar, s.govde);
+}
+
 /** URL yolunu site klasörü içinde güvenli bir dosya yoluna çevirir; dışarı çıkan her şey null. */
 function dosyaYolu(urlYolu) {
   let y;
@@ -180,7 +210,7 @@ function dosyaYolu(urlYolu) {
 function onbellekKurali(urlYolu, uzanti, dosya) {
   if (urlYolu.startsWith('/varlik/')) return { 'Cache-Control': 'public, max-age=31536000, immutable' };
   // Plan kabuğu her açılışta tazelenir (dağıtım sonrası eski sürüm kalmaz) ve çerçeveye alınamaz.
-  if (urlYolu.startsWith('/plan/') || urlYolu.startsWith('/toplanti/') || urlYolu.startsWith('/ders/')) return { 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY' };
+  if (urlYolu.startsWith('/plan/') || urlYolu.startsWith('/toplanti/') || urlYolu.startsWith('/ders/') || urlYolu.startsWith('/network/') || urlYolu.startsWith('/ceo/')) return { 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY' };
   if (uzanti === '.vcf') {
     return {
       'Cache-Control': 'public, max-age=3600',
@@ -292,8 +322,14 @@ export function sunucuOlustur() {
       if (urlYolu === '/api/ders' || urlYolu.startsWith('/api/ders/')) {
         return await dersAdaptoru(istek, cevap, urlYolu);
       }
+      if (urlYolu === '/api/network' || urlYolu.startsWith('/api/network/')) {
+        return await networkAdaptoru(istek, cevap, urlYolu);
+      }
+      if (urlYolu.startsWith('/api/ceo/')) {
+        return await ceoAdaptoru(istek, cevap, urlYolu);
+      }
       if (urlYolu.startsWith('/api/')) return json(cevap, 404, { sebep: 'yok' });
-      if (urlYolu === '/plan' || urlYolu === '/toplanti' || urlYolu === '/ders') {
+      if (urlYolu === '/plan' || urlYolu === '/toplanti' || urlYolu === '/ders' || urlYolu === '/network' || urlYolu === '/ceo') {
         const sorgu = new URL(istek.url, 'http://yerel').search;
         return yaz(cevap, 308, { Location: urlYolu + '/' + sorgu, 'Cache-Control': 'no-store' }, '');
       }
@@ -314,7 +350,7 @@ const dogrudan = process.argv[1] && path.resolve(process.argv[1]).toLowerCase() 
 if (dogrudan) {
   const port = Number(process.env.PORT) || 3000;
   const sunucu = sunucuOlustur();
-  sunucu.listen(port, () => console.log(`[sunucu] ${port} dinleniyor · site: ${KOK}`));
+  sunucu.listen(port, () => { console.log(`[sunucu] ${port} dinleniyor · site: ${KOK}`); akilIsciBaslat(port); });
   hatirlaticiBaslat();
   planAynasiBaslat();
   const kapat = () => sunucu.close(() => process.exit(0));

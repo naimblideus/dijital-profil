@@ -27,6 +27,7 @@ import { istanbulParcalari } from './takvim.mjs';
 import { planGorevleri, planGunOzeti, planBaslamayanBloklar, saglikMetni } from './plan.mjs';
 import { yaklasanToplantilar } from './toplanti.mjs';
 import { dersBugunSayisi } from './ders.mjs';
+import { networkSabahSatirlari } from './network.mjs';
 import { crmIsler } from './crm.mjs';
 
 const BURASI = path.dirname(fileURLToPath(import.meta.url));
@@ -144,7 +145,7 @@ async function toplantilariAl(simdi) {
 }
 
 /** Sabah: bugünün 3'ü, ilk saat bloğu, kafada bekleyen iş sayısı. */
-export function sabahMetni(bugun, toplantilar = [], dersSayisi = 0, ozet = null) {
+export function sabahMetni(bugun, toplantilar = [], dersSayisi = 0, ozet = null, network = []) {
   const satirlar = [];
   if (ozet && ozet.hedefler && ozet.hedefler.length) satirlar.push(`Bu hafta: ${ozet.hedefler.join(' · ')}`, '');
   const uc = ucu(bugun);
@@ -163,6 +164,7 @@ export function sabahMetni(bugun, toplantilar = [], dersSayisi = 0, ozet = null)
     toplantilar.forEach((t) => satirlar.push(`• ${saatYaz(t.bas)} ${toplantiAdi(t)}`));
   }
   if (dersSayisi) satirlar.push('', `Günün dersi: ${dersSayisi} kısa video hazır.`);
+  satirlar.push(...network);
   satirlar.push(...merkezSatirlari(ozet && ozet.merkez));
   satirlar.push(...oturumSatirlari(ozet && ozet.oturumlar));
   return satirlar.join('\n');
@@ -247,6 +249,13 @@ async function gonder(metin, dugme, ekDugme) {
   if (!y.ok || !j.ok) throw new Error('telegram ' + y.status);
 }
 
+/** Tek seferlik uyarı (ör. sunucudaki Claude girişi düştü). Telegram kurulu değilse sessizce false. */
+export async function telegramYaz(metin) {
+  if (!hatirlaticiAcikMi()) return false;
+  await gonder(String(metin).slice(0, 3500));
+  return true;
+}
+
 /**
  * Şu an gönderilmesi gereken hatırlatma varsa gönderir.
  * @returns {Promise<string[]>} bu çağrıda gidenler ('sabah' | 'aksam')
@@ -272,7 +281,8 @@ export async function hatirlatKontrol(simdi = new Date()) {
         const ders = tur === 'sabah' ? await dersBugunSayisi() : 0;
         const ozet = await planGunOzeti(gun).catch(() => null);
         if (ozet && tur === 'sabah') ozet.merkez = (await crmIsler().catch(() => ({ isler: [] }))).isler;
-        const metin = tur === 'sabah' ? sabahMetni(bugun, gunun, ders, ozet) : aksamMetni(bugun, await planGorevleri(ertesiGun(gun)), ozet);
+        const network = tur === 'sabah' ? await networkSabahSatirlari() : [];
+        const metin = tur === 'sabah' ? sabahMetni(bugun, gunun, ders, ozet, network) : aksamMetni(bugun, await planGorevleri(ertesiGun(gun)), ozet);
         await gonder(metin, null, ders ? { text: 'Dersi aç', url: kartKoku() + '/ders/' } : null);
         await kayitYaz({ ...kayit, [tur]: gun });
         giden.push(tur);
