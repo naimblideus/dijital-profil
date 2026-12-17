@@ -41,7 +41,9 @@ export function claudeSor(metin, onek = 'akil-') {
   return new Promise((coz) => {
     const yol = claudeYolu();
     // .mjs yolu: testlerin sahte Claude'u (node ile çalıştırılır).
-    const [komut, ilk] = /\.m?js$/.test(yol) ? [process.execPath, [yol]] : [yol, []];
+    // Linux (sunucu): en düşük işlemci önceliği; sunucu meşgulse müşteri istekleri önce gelir, sınıflandırma bekler.
+    const [komut, ilk] = /\.m?js$/.test(yol) ? [process.execPath, [yol]]
+      : process.platform === 'linux' ? ['nice', ['-n', '19', yol]] : [yol, []];
     const p = spawn(komut, [...ilk, ...args], { cwd: bos, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let cikti = '';
     let hataCikti = '';
