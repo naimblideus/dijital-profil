@@ -66,6 +66,15 @@ bir kez ne yapılacağı yazılır. Kurulum:
    1 yıl sonrası (YYYY-AA-GG; son 14 günde her gün Telegram'dan hatırlatır). Yeniden dağıt.
 3. Günlükte `[akil] açık: sıra sunucuda işlenir` görünür.
 
+### Haftanın en etkilileri (Pareto)
+
+Birikmiş açık işlerin yaklaşık %20'si (en az 3, en çok 7), en çok sonuç getirecek olan önce, tek cümle gerekçesiyle.
+Aynı Claude işçisi haftada bir kendiliğinden hazırlar (haftanın ilk turunda; en az 5 açık iş varsa), **Yenile** ile
+istenince de. 14 günden eski işler de yığına girer. Yalnız öneridir: hiçbir iş taşınmaz, silinmez, sınıfı değişmez;
+**+** işi Bugünün 3'üne (doluysa Yapılacaklar'a) alır. Pazartesi sabah Telegram mesajında da listelenir.
+Kurallar `sunucu/pareto.mjs`, istem `hat/pareto-akil.mjs`. İşçi çalışmıyorsa sebebi `GET /api/plan/kuyruk` →
+`akil.hata` alanında yazar.
+
 ### Görüşmeler
 
 Takvimdeki kişili her toplantı (kart randevuları dahil) planda **Görüşmeler** bölümünde ve Saatler'de

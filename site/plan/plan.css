@@ -524,3 +524,7 @@ dialog.sayfa::backdrop { background: rgba(0, 0, 0, .32); animation: sol .25s eas
 .saglik-kutu.tamam .saglik-ad { color: var(--vurgu); }
 .saglik-cubuk { display: block; width: 100%; height: 3px; border-radius: 2px; background: var(--dolgu); margin-top: 4px; overflow: hidden; }
 .saglik-cubuk i { display: block; height: 100%; background: var(--vurgu); transform-origin: left; transition: transform .3s var(--yay); }
+
+/* Haftanın en etkilileri */
+.pareto-not { margin: 0 4px 8px; }
+.pareto-neden { display: block; font-size: 14px; line-height: 1.35; color: var(--metin-2); margin-top: 2px; overflow-wrap: anywhere; }

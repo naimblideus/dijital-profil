@@ -8,6 +8,12 @@ process.stdin.on('end', () => {
     process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Failed to authenticate: OAuth session expired and could not be refreshed' }));
     return;
   }
+  if (/Pareto/.test(girdi)) {        // haftanın özeti: SAHTE_PARETO verilirse o, yoksa istenen sayıda ilk işler
+    const adet = Number(/TAM (\d+) işi/.exec(girdi)[1]);
+    const sec = process.env.SAHTE_PARETO ? JSON.parse(process.env.SAHTE_PARETO) : Array.from({ length: adet }, (_, i) => ({ no: i + 1, neden: `Gerekçe ${i + 1}` }));
+    process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result: JSON.stringify({ sec }) }));
+    return;
+  }
   const not = girdi.slice(girdi.lastIndexOf('Not:') + 4).trim();
   const v = /girişimci/.test(girdi)
     ? { kisiId: null, yeni: null, hafiza: { deger: [], ilgi: [not.slice(0, 60)], hedef: [], oncelik: [], hayat: [] }, sorulacak: [], bilgi: {} }

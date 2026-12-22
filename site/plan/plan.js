@@ -145,6 +145,8 @@
     crmHepsi: false,
     oturumlar: null,                             // bilgisayardaki Claude oturumları { zaman, liste } (hat/plan-akil.mjs)
     oturumHepsi: false,
+    pareto: null,                                // haftanın en etkili işleri { hafta, zaman, toplam, sec: [{ id, neden }] }
+    paretoIstendi: null, paretoHepsi: false,
     odak: null,                                  // sunucudaki süren odak (Instagram kestirmesi bunu sorar)
     takvimAyna: false,                           // saatli işler Google Takvim'e de yazılıyor mu
     hedefHaftalar: [],                           // [{ bas: Pazartesi, hedefler: [≤3], kuruldu }] — "Haftayı kur"
@@ -236,6 +238,8 @@
     D.odak = v.odak || null;
     D.takvimAyna = v.takvimAyna === true;
     D.oturumlar = v.oturumlar && Array.isArray(v.oturumlar.liste) ? v.oturumlar : null;
+    D.pareto = v.pareto && Array.isArray(v.pareto.sec) ? v.pareto : null;
+    D.paretoIstendi = v.paretoIstendi || null;
     D.hedefHaftalar = Array.isArray(v.hedefHaftalar) ? v.hedefHaftalar : [];
     D.aliskanlik = v.aliskanlik && typeof v.aliskanlik === 'object' ? v.aliskanlik : {};
     D.saglik = v.saglik && typeof v.saglik === 'object' ? v.saglik : {};
@@ -385,6 +389,8 @@
     }
 
     p.push(ustBolumu(secili));
+    const etkili = bugunMu ? paretoBolumu() : null;
+    if (etkili) p.push(etkili);
     const gorusmeler = gunToplantilari(secili);
     if (gorusmeler.length) {
       p.push(bolum('Görüşmeler', el('small', { text: `${gorusmeler.length} görüşme` }),
@@ -611,6 +617,77 @@
         el('span', { class: 'metin' }, el('span', { class: 'baslik', text: i === u.length ? 'En önemli işi seç' : '' }))));
     }
     return bolum('Bugünün 3’ü', u.length === 3 && u.every((g) => g.bitti) ? el('small', { text: 'Üçü de bitti' }) : null, grup);
+  }
+
+  /* --- Haftanın en etkili işleri: birikmiş yığının ~%20'si (sunucu/pareto.mjs). Yalnız öneri; + ile bugüne alınır --- */
+  const PARETO_ILK = 3;
+  function paretoBolumu() {
+    const p = D.pareto;
+    if (!p) return null;
+    const isler = p.sec.map((s) => ({ neden: s.neden, g: bul(s.id) })).filter((x) => x.g);
+    if (!isler.length && !D.paretoIstendi) return null;
+    const acik = isler.filter((x) => !x.g.bitti);
+    const sirali = [...acik, ...isler.filter((x) => x.g.bitti)];
+    const gorunen = D.paretoHepsi ? sirali : sirali.slice(0, PARETO_ILK);
+    const sag = D.paretoIstendi
+      ? el('small', { role: 'status', text: 'Claude seçiyor…' })
+      : el('button', { class: 'bolum-dugme', type: 'button', onclick: paretoYenile }, 'Yenile');
+    return bolum('Haftanın en etkilileri', sag,
+      el('p', { class: 'bolum-not pareto-not', text: acik.length || !isler.length
+        ? `${p.toplam} açık işten en çok sonuç getirecek ${isler.length} iş`
+        : 'Hepsi bitti. Yenile’ye dokun, yığından yenileri seçilsin.' }),
+      el('div', { class: 'grup' }, gorunen.map(paretoSatiri)),
+      sirali.length > PARETO_ILK
+        ? el('button', { class: 'crm-ac', type: 'button', 'aria-expanded': String(D.paretoHepsi), onclick: () => { D.paretoHepsi = !D.paretoHepsi; ciz(); } },
+          el('span', { text: D.paretoHepsi ? 'Yalnız ilk 3’ü göster' : `${sirali.length - PARETO_ILK} iş daha` }), el('small', { text: D.paretoHepsi ? 'Gizle' : 'Göster' }))
+        : null);
+  }
+  function paretoSatiri({ g, neden }) {
+    const b = bugun();
+    const bekledi = gunFarki(g.gunIlk || g.gun, b);
+    const bugunde = g.gun === b && (g.ust || g.bas);
+    const alt = el('span', { class: 'alt' },
+      g.gun > b ? el('span', { text: gunBasligi(g.gun) }) : null,
+      bugunde ? el('span', { class: 'rozet hedef', text: g.ust ? 'Bugünün 3’ünde' : `Bugün ${g.bas}` }) : null,
+      !g.bitti && !bugunde && bekledi > 0 ? el('span', { text: `${bekledi} gündür bekliyor` }) : null);
+    return el('div', { class: 'satir' + (g.bitti ? ' bitti' : ''), 'data-pareto': g.id },
+      el('button', { class: 'tik', type: 'button', 'aria-pressed': String(Boolean(g.bitti)), 'aria-label': (g.bitti ? 'Geri al: ' : 'Bitti: ') + g.baslik, onclick: () => isaretle(g) }, ikon('tik')),
+      el('button', { class: 'metin', type: 'button', onclick: () => gorevSayfasi(g) },
+        el('span', { class: 'baslik', text: g.baslik }),
+        neden && !g.bitti ? el('span', { class: 'pareto-neden', text: neden }) : null,
+        alt.childNodes.length ? alt : null),
+      g.bitti || bugunde ? null : el('button', { class: 'sag-dugme ekle-dugme', type: 'button', 'aria-label': 'Bugünün 3’üne al: ' + g.baslik, onclick: () => paretoAl(g) }, ikon('arti')));
+  }
+  /** Bugüne al ve yer varsa Bugünün 3'üne koy; doluysa Yapılacaklar'da durur. */
+  async function paretoAl(g) {
+    const b = bugun();
+    if (g.gun !== b) await tasi(g, b);
+    if (g.gun !== b) return;                                 // taşınamadı; hata zaten söylendi
+    // Eski günden "3'ü" işaretiyle geldiyse ve bugün doluysa işaret kalkar; yoksa dördüncü iş ekranda kaybolur.
+    if (g.ust && D.gorevler.filter((x) => x.gun === b && x.ust).length > 3) { await ustYap(g, false); return bildir('Bugünün 3’ü dolu — Yapılacaklar’a kondu'); }
+    if (!g.ust && ustler(b).length >= 3) return bildir('Bugünün 3’ü dolu — Yapılacaklar’a kondu');
+    if (!g.ust) await ustYap(g, true);
+    if (g.ust) bildir('Bugünün 3’üne kondu');
+  }
+  async function paretoYenile() {
+    D.paretoIstendi = new Date().toISOString();
+    ciz();
+    const r = await islem({ islem: 'paretoIste' });
+    if (!r.ok) {
+      D.paretoIstendi = null;
+      ciz();
+      return r.v && r.v.sebep === 'az' ? bildir('Açık iş az, özete gerek yok') : hataBildir(r);
+    }
+    D.guncellendi = null;
+    paretoBekle();
+  }
+  /** İstenen özet gelene kadar 10 sn'de bir bakar (en çok 3 dk); sonrası dakikalık senkrona kalır. */
+  function paretoBekle(kalan = 18) {
+    setTimeout(async () => {
+      if (!D.paretoIstendi) return;
+      await senkron(false);
+      if (D.paretoIstendi && kalan > 1) paretoBekle(kalan - 1);
+    }, 10e3);
   }
 
   /* --- Saatler: zaman ızgarası --- */

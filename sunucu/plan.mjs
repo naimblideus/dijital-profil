@@ -20,7 +20,8 @@ import { planAyristir, gorevSatiri, gecerliGun, anahtar } from './plan-ayristir.
 import { istanbulParcalari } from './takvim.mjs';
 import { aynala, aynaAcikMi } from './plan-takvim.mjs';
 import { isleriTemizle } from './akil.mjs';
-import { akilSunucuda } from './akil-durum.mjs';
+import { akilSunucuda, akilOzeti } from './akil-durum.mjs';
+import { paretoIsi, paretoGerekli, paretoTemizle, paretoGecerli, paretoAcik, yigin, PARETO_EN_AZ_YIGIN } from './pareto.mjs';
 
 const BURASI = path.dirname(fileURLToPath(import.meta.url));
 
@@ -93,6 +94,8 @@ function bosDurum() {
     kapiIzni: null,     // ISO: odaktayken "Yine de Instagram'a geç" verildi; o ana kadar kapı engellemez
     saglik: {},         // gün → { su, kreatin, kalori, protein }
     alarmVerildi: {},   // gün → ['id@bas'] — alarm kestirmesine verilmiş bloklar (ikinci kez kurulmasın)
+    pareto: null,       // haftanın en etkili işleri (pareto.mjs)
+    paretoIstendi: null,
     oturumlar: null     // { zaman, liste: [{ id, baslik, durum, grup }] } — bilgisayardaki Claude oturumları (hat/plan-akil.mjs)
   };
 }
@@ -241,6 +244,8 @@ function gecerliDurum(v) {
       if (l.length) d.aliskanlik[gun] = [...new Set(l)];
     }
   }
+  d.pareto = paretoGecerli(v.pareto);
+  if (typeof v.paretoIstendi === 'string' && !Number.isNaN(Date.parse(v.paretoIstendi))) d.paretoIstendi = v.paretoIstendi;
   d.oturumlar = oturumlarTemizle(v.oturumlar);
   return d;
 }
@@ -551,6 +556,8 @@ export async function planGunOzeti(gun) {
   const h = d.hedefHaftalar.find((x) => x.bas === hb);
   return {
     aliskanlik: gunAliskanliklari(d, gun), hedefler: h ? h.hedefler.slice() : [], saglik: d.saglik[gun] ? { ...d.saglik[gun] } : null,
+    // Pazartesi sabahı: yeni haftanın en etkili işleri
+    pareto: gun === hb && d.pareto && d.pareto.hafta === hb ? { toplam: d.pareto.toplam, isler: paretoAcik(d) } : null,
     oturumlar: oturumlarGuncelMi(d.oturumlar) ? d.oturumlar.liste.map((o) => ({ ...o })) : null
   };
 }
@@ -755,6 +762,12 @@ function islemUygula(d, v) {
         .sort((a, b) => a.bas.localeCompare(b.bas)).slice(-60);
       return { hafta: h };
     }
+    case 'paretoIste': {
+      // "Yenile": işçi bir sonraki turda (≈15 sn) yeni özet hazırlar; o gelene kadar eskisi durur.
+      if (yigin(d, istanbulBugun()).length < PARETO_EN_AZ_YIGIN) throw new PlanHatasi(409, 'az');
+      d.paretoIstendi = simdi;
+      return { paretoIstendi: simdi };
+    }
     case 'kapiIzni': {
       // Odak ekranında 30 sn bekledikten sonra "Yine de Instagram'a geç": kapı 10 dk susar.
       d.kapiIzni = new Date(Date.now() + KAPI_IZNI_DK * 60e3).toISOString();
@@ -894,6 +907,7 @@ export async function planIstegi(ctx) {
           hedefHaftalar: b.durum.hedefHaftalar, aliskanlik: b.durum.aliskanlik, saglik: b.durum.saglik,
           odak: odakSuruyor(b.durum) ? b.durum.odak : null,
           takvimAyna: aynaAcikMi(),
+          pareto: b.durum.pareto, paretoIstendi: b.durum.paretoIstendi,
           oturumlar: b.durum.oturumlar
         });
       }
@@ -1015,6 +1029,8 @@ export async function planIstegi(ctx) {
           const GUNLER = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
           return cevap(200, {
             bugun, gunAdi: GUNLER[new Date(bugun + 'T12:00:00Z').getUTCDay()],
+            akil: akilOzeti(),               // işçinin sağlığı ve son hatası: giriş sorunu uzaktan görülsün
+            pareto: paretoIsi(d, bugun, haftaBasi(bugun)),   // haftanın özeti gerekiyorsa yığın; gerekmiyorsa null
             sunucuda: akilSunucuda(),        // true: sunucudaki işçi işliyor, bilgisayar sırayı ona bırakır
             uclu: d.gorevler.filter((g) => g.gun === bugun && g.ust && !g.bitti).map((g) => g.baslik).slice(0, 3),
             bekleyen: d.gorevler.filter((g) => g.bekliyor && !g.bitti).slice(0, 10).map((g) => ({ id: g.id, metin: g.ham || g.baslik }))
@@ -1048,6 +1064,23 @@ export async function planIstegi(ctx) {
           return isler.length;
         });
         aynaTetikle();
+        return cevap(200, { tamam: true, adet });
+      }
+      case '/api/plan/pareto': {
+        // İşçinin seçtiği haftanın en etkili işleri. Hiçbir işe dokunmaz, yalnız listeyi yazar.
+        if (ctx.yontem !== 'POST') return cevap(405, { sebep: 'yontem' });
+        if (!yetkili(ctx)) return cevap(401, { sebep: 'oturum' });
+        const v = jsonGovde(ctx);
+        const bugun = istanbulBugun();
+        const hafta = haftaBasi(bugun);
+        const adet = await degistir((d) => {
+          if (!paretoGerekli(d, bugun, hafta)) return 0;     // bu arada başka işçi yazdı ya da yığın eridi
+          const p = paretoTemizle(v.sec, d, bugun, hafta);
+          if (!p) throw new PlanHatasi(400, 'sec');
+          d.pareto = p;
+          d.paretoIstendi = null;
+          return p.sec.length;
+        });
         return cevap(200, { tamam: true, adet });
       }
       case '/api/plan/oturumlar': {

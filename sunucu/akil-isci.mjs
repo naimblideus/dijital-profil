@@ -51,6 +51,7 @@ export async function akilIsciTur(adres, anahtar, simdi = new Date()) {
   try { await networkTur(anahtar, { adres, sunucu: true }); } catch (h) { console.error('[akil]', 'network', String(h.message || h).slice(0, 120)); }
 
   akilIsci.saglikli = claudeDurum.artArda < SAGLIKSIZ_ESIK;
+  akilIsci.hata = claudeDurum.hata;
   if (!akilIsci.saglikli && !uyarildi) { uyarildi = true; await uyar(girisUyariMetni(claudeDurum.hata)); }
   if (akilIsci.saglikli) uyarildi = false;
 
@@ -85,5 +86,5 @@ export function akilIsciBaslat(port) {
 export function akilIsciDurdur() {
   if (zamanlayici) clearTimeout(zamanlayici);
   zamanlayici = null; uyarildi = false; bitisUyariGunu = null;
-  akilIsci.acik = false; akilIsci.saglikli = true;
+  akilIsci.acik = false; akilIsci.saglikli = true; akilIsci.hata = null;
 }

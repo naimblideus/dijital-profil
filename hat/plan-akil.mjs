@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claudeSor } from './claude-cagir.mjs';
+import { paretoTur } from './pareto-akil.mjs';
 import { oturumlariTopla } from './oturum-durumu.mjs';
 import { networkTur } from './network-akil.mjs';
 import { ceoGonder } from './ceo-yerel.mjs';
@@ -91,6 +92,7 @@ export async function tur(k, { adres = ADRES, sunucu = false } = {}) {
     });
     console.log(new Date().toISOString(), g.ok ? `sınıflandı: ${isler.length} iş` : 'yazılamadı ' + g.status);
   }
+  await paretoTur(k, adres, b);                    // haftada bir (ya da istenince) yığının en etkili işleri
   return (b.bekleyen || []).length;
 }
 

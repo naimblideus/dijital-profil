@@ -155,6 +155,7 @@ export function sabahMetni(bugun, toplantilar = [], dersSayisi = 0, ozet = null,
   } else {
     satirlar.push("Günaydın. Bugünün 3'ünü henüz seçmedin; bir dakikada seç.");
   }
+  satirlar.push(...paretoSatirlari(ozet && ozet.pareto));
   const ilk = bugun.filter((g) => !g.bitti && g.bas).sort((a, b) => a.bas.localeCompare(b.bas))[0];
   if (ilk) satirlar.push('', `İlk blok: ${ilk.bas}–${ilk.bit} ${ilk.baslik}`);
   const kafada = bugun.filter((g) => !g.bitti && !g.bas && !g.ust).length;
@@ -168,6 +169,13 @@ export function sabahMetni(bugun, toplantilar = [], dersSayisi = 0, ozet = null,
   satirlar.push(...merkezSatirlari(ozet && ozet.merkez));
   satirlar.push(...oturumSatirlari(ozet && ozet.oturumlar));
   return satirlar.join('\n');
+}
+
+/** Pazartesi: birikmiş yığından haftanın en etkili işleri (pareto.mjs). */
+export function paretoSatirlari(p) {
+  if (!p || !p.isler.length) return [];
+  return ['', `Bu hafta en çok sonuç getirecek işler (${p.toplam} açık işten):`,
+    ...p.isler.map((i) => `• ${i.baslik}${i.neden ? ` (${i.neden.replace(/[.\s]+$/, '')})` : ''}`)];
 }
 
 /** Nexus Merkez: doğrulaman gereken, sana önerilen ve geciken işler (CRM /api/deepcore). */
