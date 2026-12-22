@@ -59,7 +59,7 @@ durur, açılınca sınıflanır. Görevi bir kez kur: `pwsh -File hat\plan-akil
 sunucu aynı kodu (`sunucu/akil-isci.mjs`) kendisi çalıştırır: "Kafama at" sırası ve network notları 15
 saniyede bir sunucuda işlenir. Bilgisayardaki görev bunu görür (`sunucuda: true`) ve sırayı bırakır, aynı
 cümle iki kez ayrılmaz; oturum durumu ve CEO sayıları gibi bilgisayara özgü işler bilgisayarda kalır.
-Sunucudaki giriş düşerse (art arda 3 başarısız çağrı) sıra kendiliğinden bilgisayara döner ve Telegram'a
+Sunucudaki giriş düşerse (giriş hatasında hemen, başka hatada art arda 3 çağrıdan sonra) sıra kendiliğinden bilgisayara döner ve Telegram'a
 bir kez ne yapılacağı yazılır. Kurulum:
 1. Bilgisayarda `claude setup-token` → tarayıcıda onayla → `sk-ant-oat…` ile başlayan 1 yıllık anahtar.
 2. Coolify → Environment Variables: `CLAUDE_CODE_OAUTH_TOKEN` = anahtar, `CLAUDE_ANAHTAR_BITIS` = bugünden

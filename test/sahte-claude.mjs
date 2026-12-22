@@ -8,6 +8,10 @@ process.stdin.on('end', () => {
     process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Failed to authenticate: OAuth session expired and could not be refreshed' }));
     return;
   }
+  if (process.env.SAHTE_CLAUDE === 'yogun') {
+    process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'API Error: 529 Overloaded' }));
+    return;
+  }
   if (/Pareto/.test(girdi)) {        // haftanın özeti: SAHTE_PARETO verilirse o, yoksa istenen sayıda ilk işler
     const adet = Number(/TAM (\d+) işi/.exec(girdi)[1]);
     const sec = process.env.SAHTE_PARETO ? JSON.parse(process.env.SAHTE_PARETO) : Array.from({ length: adet }, (_, i) => ({ no: i + 1, neden: `Gerekçe ${i + 1}` }));

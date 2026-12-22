@@ -12,7 +12,7 @@ import { sunucuOlustur } from '../sunucu/sunucu.mjs';
 import { planBelleginiSifirla, istanbulBugun } from '../sunucu/plan.mjs';
 import { networkBelleginiSifirla } from '../sunucu/network.mjs';
 import { hatirlaticiSifirla } from '../sunucu/hatirlatici.mjs';
-import { akilIsciTur, akilIsciDurdur, akilIsciAyarli, bitiseKalanGun, girisUyariMetni } from '../sunucu/akil-isci.mjs';
+import { akilIsciTur, akilIsciDurdur, akilIsciAyarli, bitiseKalanGun, girisUyariMetni, anahtarTemizle, anahtarBicimi } from '../sunucu/akil-isci.mjs';
 import { akilIsci } from '../sunucu/akil-durum.mjs';
 import { claudeDurum } from '../hat/claude-cagir.mjs';
 import { tur } from '../hat/plan-akil.mjs';
@@ -106,15 +106,13 @@ test('işçi açıkken: bilgisayar sırayı bırakır, sunucu sınıflandırır 
   assert.equal(tgMesajlar.length, 0);
 });
 
-test('giriş düşerse: 3 başarısız turdan sonra bilgisayar devralır, Telegram bir kez ne yapılacağını yazar; düzelince geri alır', async () => {
+test('giriş düşerse: bilgisayar ilk hatada devralır, Telegram bir kez ne yapılacağını yazar; düzelince geri alır', async () => {
   akilIsci.acik = true;
   process.env.SAHTE_CLAUDE = 'hata';
   await kafa('kabim sunumunu bitir');
 
-  for (let n = 0; n < 2; n++) await akilIsciTur(adres, ANAHTAR);
-  assert.equal((await kuyruk()).sunucuda, true, 'iki hata henüz devretmez');
   await akilIsciTur(adres, ANAHTAR);
-  assert.equal((await kuyruk()).sunucuda, false, 'üçüncüde bilgisayar devralır');
+  assert.equal((await kuyruk()).sunucuda, false, 'giriş hatası kendiliğinden düzelmez: beklemeden devredilir');
   assert.equal(tgMesajlar.length, 1);
   assert.match(tgMesajlar[0].text, /OAuth session expired/);
   assert.match(tgMesajlar[0].text, /claude setup-token/);
@@ -142,6 +140,25 @@ test('anahtar bitişi: son 14 günde günde bir kez hatırlatır, öncesinde sus
   assert.match(tgMesajlar[0].text, /10 gün kaldı/);
   await akilIsciTur(adres, ANAHTAR, new Date('2027-12-11T09:00:00Z'));
   assert.equal(tgMesajlar.length, 2);
+});
+
+test('giriş dışı hata (ağ, yoğunluk): üçüncüde devredilir', async () => {
+  akilIsci.acik = true;
+  process.env.SAHTE_CLAUDE = 'yogun';
+  await kafa('kabim sunumunu bitir');
+  for (let n = 0; n < 2; n++) await akilIsciTur(adres, ANAHTAR);
+  assert.equal((await kuyruk()).sunucuda, true);
+  await akilIsciTur(adres, ANAHTAR);
+  assert.equal((await kuyruk()).sunucuda, false);
+});
+
+test('anahtar: kopyalarken karışan boşluk ve satır sonu temizlenir, yanlış şey yapıştırıldıysa söylenir', () => {
+  const dogru = 'sk-ant-oat01-' + 'a'.repeat(95);
+  assert.equal(anahtarTemizle(` "${dogru.slice(0, 60)}\r\n  ${dogru.slice(60)}" \n`), dogru);
+  assert.equal(anahtarBicimi(dogru), 'biçimi doğru');
+  assert.match(anahtarBicimi('abc#def'), /sk-ant-oat ile başlamıyor/);
+  assert.match(anahtarBicimi(dogru.slice(0, 50)), /kısa kopyalanmış \(50 karakter\)/);
+  assert.doesNotMatch(anahtarBicimi(dogru), /aaa/, 'anahtarın kendisi sızmaz');
 });
 
 test('ayar: anahtar ve PLAN_ANAHTAR ikisi de gerekir; AKIL_ISCI=kapali kapatır', () => {
