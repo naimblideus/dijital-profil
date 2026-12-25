@@ -106,20 +106,21 @@ Google bağlıysa saati olan her plan işi Google Takvim'e de yazılır (iPhone 
 telefon bir kez uyarır; bitince başına ✓ gelir; saat kalkınca ya da iş silinince etkinlik silinir.
 Tek yön (plan → takvim). Kapatmak için `PLAN_TAKVIM=kapali`.
 
-### Odakta Instagram engeli (iPhone)
+### Engelli uygulamalar (iPhone)
+
+Menü → **Engelli uygulamalar**: her uygulama için *Açık* · *Odakta engelle* · *Odakta + ders bitene kadar*.
+Hazır liste (Instagram, YouTube, X, TikTok, WhatsApp…) dışındakiler adıyla eklenir (en çok 20).
+
+Web uygulaması telefondaki uygulamaları göremez; engeli iPhone otomasyonu yapar. Uygulama açılınca
+`GET /api/ders/kapi?uygulama=youtube` (`Authorization: Bearer <KAFA_ANAHTAR>`) sorulur; yanıt düz metin
+`hayir` ya da açılacak adrestir. Ad verilmezse Instagram sayılır (ilk kurulan otomasyon değişmeden çalışır).
+Kurulum adımları ekranda: bir ortak kestirme ("DeepCore kapı") + her uygulama için küçük bir otomasyon.
+Telefon ilk sorduğunda uygulama listede "bağlı" görünür. Karar kuralları: `sunucu/kapi.mjs`.
 
 Odaklan'a basınca plan sunucuya "odaktayım" der (hedef + 30 dk, en çok 5 saat); Bitir/Dağıldım ile
-düşer. `GET /api/plan/odak` (`Authorization: Bearer <KAFA_ANAHTAR>`) düz metin `evet` / `hayir` döner.
-
-Kestirmeler → **Otomasyon** → **+** → **Uygulama** → Instagram → **Açıldığında** → **Hemen Çalıştır**:
-1. **URL'nin İçeriğini Al** → `https://naim.nextusservis.com/api/plan/odak` · Yöntem GET ·
-   Başlık `Authorization` = `Bearer ` + anahtar.
-2. **Eğer** *URL'nin İçeriği* **şudur** `evet`:
-   **Bildirim Göster** "Odaktasın — işine dön" → **URL'leri Aç** `https://naim.nextusservis.com/plan/`.
-3. **Eğer Sonu.**
-
-Instagram her açıldığında sorar; odak yoksa hiçbir şey olmaz. Ana ekrandaki uygulama da Safari de
-sayacı sunucudaki odaktan geri getirir.
+düşer. Odak ekranındaki "Yine de aç" 30 sn sonra etkinleşir ve yalnız o uygulamayı 10 dk serbest bırakır.
+`GET /api/plan/odak` düz metin `evet` / `hayir` döner. Ana ekrandaki uygulama da Safari de sayacı
+sunucudaki odaktan geri getirir.
 
 ### Telegram hatırlatması
 

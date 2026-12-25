@@ -308,6 +308,8 @@ dialog.sayfa::backdrop { background: rgba(0, 0, 0, .32); animation: sol .25s eas
   border-radius: 0;
 }
 .secenek small { color: var(--metin-2); font-weight: 400; font-size: 15px; }
+.secenek.engelli small { color: var(--vurgu); font-weight: 600; }
+.secenek.baglanacak small { color: var(--kirmizi); }
 .secenek:active { background: var(--kart-2); }
 /* ardışık seçenekler tek grup gibi */
 .secenek { border-top: .5px solid var(--ayirici); }

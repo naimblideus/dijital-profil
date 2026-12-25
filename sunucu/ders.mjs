@@ -7,7 +7,7 @@
      DERS_GUNLUK   günde kaç ders (varsayılan 3, en çok 10)
      PLAN_VERI     veri klasörü: ders.json + ders/<kimlik>.mp4
      PLAN_ANAHTAR  bilgisayarın yükleme anahtarı (yukle, geri, video yükleme yalnız bununla)
-     KAFA_ANAHTAR  iPhone "Instagram açıldığında" otomasyonu /api/ders/kapi'yi bununla sorar
+     KAFA_ANAHTAR  iPhone "uygulama açıldığında" otomasyonu /api/ders/kapi'yi bununla sorar
 
    Videolar yalnız girişli sahibine akar; kişisel izleme içindir, paylaşılmaz. */
 
@@ -18,7 +18,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import {
   planKurulduMu, planYetkili, kokenUyarMi, anahtarEsit, istanbulBugun,
-  planaIsEkle, planGorevDurumlari, planOdakta, planKafaYetkili, planKafaKuruluMu, planKapiIzinli
+  planaIsEkle, planGorevDurumlari, planOdakta, planKafaYetkili, planKafaKuruluMu, planKapi
 } from './plan.mjs';
 
 const BURASI = path.dirname(fileURLToPath(import.meta.url));
@@ -310,16 +310,19 @@ async function geri() {
   });
 }
 
-/** iPhone "Instagram açıldığında" otomasyonu sorar. Düz metin: "hayir" ya da açılacak adres.
-    Derin odak sürüyorsa plan, bugünün dersi bitmediyse ders sayfası. */
+/** iPhone "uygulama açıldığında" otomasyonu sorar (?uygulama=youtube; adsız = Instagram).
+    Düz metin: "hayir" ya da açılacak adres. Hangi uygulamanın ne zaman engelli olduğu plan menüsünden seçilir. */
 async function kapi(ctx) {
   if (!planKafaYetkili(ctx.basliklar) && !planYetkili(ctx.basliklar)) {
     return cevap(planKafaKuruluMu() ? 401 : 503, { sebep: planKafaKuruluMu() ? 'anahtar' : 'kapali' });
   }
   const kok = String(process.env.KART_ADRESI || 'https://naim.nextusservis.com').trim().replace(/\/+$/, '');
   let govde = 'hayir';
-  if (await planOdakta()) govde = (await planKapiIzinli()) ? 'hayir' : kok + '/plan/?kapi=instagram';
-  else if (await dersBugunSayisi()) govde = kok + '/ders/';
+  const u = await planKapi(ctx.sorgu ? ctx.sorgu.get('uygulama') : null, planKafaYetkili(ctx.basliklar));
+  if (u.kip !== 'kapali') {
+    if (await planOdakta()) govde = u.izinli ? 'hayir' : kok + '/plan/?kapi=' + u.id;
+    else if (u.kip === 'ders' && await dersBugunSayisi()) govde = kok + '/ders/';
+  }
   return { durum: 200, basliklar: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, govde };
 }
 
@@ -403,7 +406,7 @@ const ROTALAR = {
 
 const DEPOLAMA_HATALARI = new Set(['EACCES', 'EPERM', 'EROFS', 'ENOTDIR', 'ENOSPC', 'EISDIR']);
 
-/** @param {{ yontem: string, yol: string, basliklar: Record<string,string>, govde?: Buffer, ip: string }} ctx */
+/** @param {{ yontem: string, yol: string, sorgu?: URLSearchParams, basliklar: Record<string,string>, govde?: Buffer, ip: string }} ctx */
 export async function dersIstegi(ctx) {
   if (!planKurulduMu()) return cevap(503, { sebep: 'kurulmadi' });
   if (ctx.yontem === 'POST') {

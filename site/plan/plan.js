@@ -147,7 +147,8 @@
     oturumHepsi: false,
     pareto: null,                                // haftanın en etkili işleri { hafta, zaman, toplam, sec: [{ id, neden }] }
     paretoIstendi: null, paretoHepsi: false,
-    odak: null,                                  // sunucudaki süren odak (Instagram kestirmesi bunu sorar)
+    kapi: [],                                    // engelli uygulamalar: [{ id, ad, kip, sorulan, ozel }]
+    odak: null,                                  // sunucudaki süren odak (uygulama kapısı bunu sorar)
     takvimAyna: false,                           // saatli işler Google Takvim'e de yazılıyor mu
     hedefHaftalar: [],                           // [{ bas: Pazartesi, hedefler: [≤3], kuruldu }] — "Haftayı kur"
     aliskanlik: {},                              // gün → elle işaretlenen alışkanlıklar (hareket, derin)
@@ -232,6 +233,7 @@
     D.seanslar = Array.isArray(v.seanslar) ? v.seanslar : [];
     D.kapanislar = Array.isArray(v.kapanislar) ? v.kapanislar : [];
     D.ayarlar = v.ayarlar || { haftalikDerinHedef: 20 };
+    D.kapi = Array.isArray(v.kapi) ? v.kapi : [];
     D.kalici = v.kalici !== false;
     D.uyari = v.uyari || null;
     D.guncellendi = v.guncellendi || null;
@@ -1220,7 +1222,7 @@
     odakBildir(o);
   }
 
-  /** Sunucuya "odaktayım" de: Instagram kestirmesi bunu sorar. Hedef + 30 dk sonra kendiliğinden düşer. */
+  /** Sunucuya "odaktayım" de: uygulama kapısı bunu sorar. Hedef + 30 dk sonra kendiliğinden düşer. */
   function odakBildir(o) {
     const bitis = o ? new Date(o.baslangic + (o.hedefDk + 30) * 60e3).toISOString() : null;
     D.odak = o ? { bas: new Date(o.baslangic).toISOString(), bitis, baslik: o.baslik } : null;
@@ -1245,7 +1247,7 @@
         el('div', { class: 'odak-dugmeler' },
           kilitliDugme('birincil', 'Bitir', 20, () => odakBitir(false)),
           dagildimDugmesi(),
-          kapidan ? kilitliDugme('sade-beyaz', 'Yine de Instagram’a geç', 30, instagramaGec) : null)));
+          kapidan ? kilitliDugme('sade-beyaz', `Yine de aç: ${kapidan.ad}`, 30, () => uygulamayaGec(kapidan)) : null)));
     document.body.append(odakEkrani);
     if (ekleCubugu) ekleCubugu.hidden = true;
     const tik = () => {
@@ -1283,11 +1285,18 @@
     }, 1000);
     return d;
   }
-  /** Odaktayken Instagram açılınca kapı buraya getirir. 30 sn sonra geçilebilir; kapı 10 dk susar. */
-  async function instagramaGec() {
-    const r = await islem({ islem: 'kapiIzni' });
+  // Bilinen uygulamaların açılış adresi. Listede olmayan uygulama elle açılır.
+  const UYGULAMA_ADRESI = {
+    instagram: 'instagram://app', youtube: 'youtube://', twitter: 'twitter://', tiktok: 'snssdk1233://', whatsapp: 'whatsapp://',
+    facebook: 'fb://', telegram: 'tg://', linkedin: 'linkedin://', reddit: 'reddit://', netflix: 'nflx://'
+  };
+
+  /** Odaktayken engelli uygulama açılınca kapı buraya getirir. 30 sn sonra geçilebilir; kapı o uygulama için 10 dk susar. */
+  async function uygulamayaGec(u) {
+    const r = await islem({ islem: 'kapiIzni', uygulama: u.id });
     if (!r.ok) return hataBildir(r);
-    location.href = 'instagram://app';
+    bildir(`${u.ad} 10 dakika açık`);
+    if (UYGULAMA_ADRESI[u.id]) location.href = UYGULAMA_ADRESI[u.id];
   }
 
   /** Alarm kapanınca: şu ana en yakın saat bloğu (±15 dk ya da içinde olduğumuz). */
@@ -1698,7 +1707,8 @@
       bag('Toplantılar', '/toplanti/', 'takvim'),
       crm ? bag('Nexus CRM', crm + '/merkez/benim', 'işlerim') : null,
       bag('Dijital kart', '/', 'randevu linki'),
-      secenek('iPhone kestirmeleri', kestirmeSayfasi, 'Nextus · Instagram · alarm'),
+      secenek('Engelli uygulamalar', kapiSayfasi, engelliOzeti()),
+      secenek('iPhone kestirmeleri', kestirmeSayfasi, 'Nextus · alarm'),
       secenek('Haftalık derin hedef', hedefSayfasi, `${D.ayarlar.haftalikDerinHedef} sa`),
       secenek('Şifre', sifreSayfasi, 'gör · değiştir'),
       secenek('Yedeği indir', () => { sayfaKapat(); yedekIndir(); }, 'JSON'),
@@ -1761,6 +1771,106 @@
     sayfaAc(el('p', { class: 'sayfa-baslik', text: 'Şifre' }), goster, kopyala, form, secenek('Kapat', sayfaKapat, null, 'sade'));
   }
 
+  /* ======================= engelli uygulamalar ======================= */
+
+  const KAPI_KIPI = { kapali: 'Açık', odak: 'Odakta engelli', ders: 'Odakta + ders bitene kadar' };
+
+  function engelliOzeti() {
+    const l = D.kapi.filter((u) => u.kip !== 'kapali');
+    return l.length === 1 ? l[0].ad : l.length ? `${l.length} uygulama` : 'yok';
+  }
+
+  function kopyaSecenegi(ad, deger) {
+    return secenek(ad, async () => {
+      try { await navigator.clipboard.writeText(deger); bildir('Kopyalandı'); }
+      catch { prompt('Kopyala:', deger); }
+    }, 'Kopyala');
+  }
+
+  /** Liste: hangi uygulama ne zaman engelli. Dokununca o uygulamanın sayfası açılır. */
+  function kapiSayfasi() {
+    const satir = (u) => {
+      const s = secenek(u.ad, () => uygulamaSayfasi(u.id), u.kip === 'kapali' ? 'Açık' : u.sorulan ? KAPI_KIPI[u.kip] : 'Telefona bağla');
+      if (u.kip !== 'kapali') s.classList.add(u.sorulan ? 'engelli' : 'baglanacak');
+      return s;
+    };
+    const ad = el('input', { id: 'k-ad', type: 'text', maxlength: '40', autocomplete: 'off', placeholder: 'Örn. Trendyol' });
+    const hata = el('p', { class: 'hata', role: 'alert' });
+    const form = el('form', { class: 'duzen' }, el('label', { for: 'k-ad', text: 'Başka uygulama' }), ad, hata,
+      el('button', { class: 'birincil', type: 'submit' }, 'Listeye ekle'));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!ad.value.trim()) return ad.focus();
+      const r = await islem({ islem: 'kapiEkle', ad: ad.value });
+      if (r.ok) { D.kapi = r.v.kapi; return uygulamaSayfasi(r.v.id); }
+      if (r.durum === 401) return;
+      hata.textContent = r.v.sebep === 'var' ? 'Bu uygulama listede var.' : r.v.sebep === 'dolu' ? 'Liste dolu. Önce birini sil.'
+        : r.v.sebep === 'ad' ? 'Adında harf ya da rakam olmalı.' : 'Eklenemedi. Tekrar dene.';
+    });
+    sayfaAc(
+      el('p', { class: 'sayfa-baslik', text: 'Engelli uygulamalar' }),
+      el('p', { class: 'sayfa-soru', text: 'Engelli uygulamayı açınca telefon seni DeepCore’a getirir.' }),
+      ...D.kapi.map(satir), form, secenek('Kapat', sayfaKapat, null, 'sade'));
+  }
+
+  function uygulamaSayfasi(id) {
+    const u = D.kapi.find((x) => x.id === id);
+    if (!u) return kapiSayfasi();
+    const kip = (deger, metin) => {
+      const s = secenek(metin, async () => {
+        const r = await islem({ islem: 'kapiKip', uygulama: id, kip: deger });
+        if (!r.ok) return hataBildir(r);
+        D.kapi = r.v.kapi;
+        uygulamaSayfasi(id);
+      }, u.kip === deger ? '✓' : null);
+      s.setAttribute('aria-pressed', String(u.kip === deger));
+      return s;
+    };
+    sayfaAc(
+      el('p', { class: 'sayfa-baslik', text: u.ad }),
+      el('p', { class: 'sayfa-soru', text: u.sorulan ? `Telefona bağlı. Son açılış: ${u.sorulan === bugun() ? 'bugün' : u.sorulan.split('-').reverse().join('.')}` : 'Telefona henüz bağlı değil. Aşağıdan bağla.' }),
+      kip('kapali', 'Açık (engelleme yok)'),
+      kip('odak', 'Odakta engelle'),
+      kip('ders', 'Odakta + ders bitene kadar'),
+      el('p', { class: 'ara-baslik', text: 'Telefona bağla (bir kez)' }),
+      kopyaSecenegi('Uygulama kodu', id),
+      secenek('Ortak kestirme “DeepCore kapı”', kapiKurulumSayfasi, 'Nasıl kurulur?'),
+      el('ol', { class: 'adimlar' }, [
+        'Önce “DeepCore kapı” kestirmesini kur. Bütün uygulamalar için bir tane yeter.',
+        `Kestirmeler → Otomasyon → + → Uygulama → ${u.ad} → Açıldığında → Hemen Çalıştır.`,
+        `“Metin” ekle → uygulama kodunu yapıştır: ${id}`,
+        'Altına “Kestirmeyi Çalıştır” ekle → DeepCore kapı. Girdisi “Metin” olmalı.',
+        `${u.ad} uygulamasını bir kez aç. Bu sayfada “Telefona bağlı” yazar.`
+      ].map((x) => el('li', { text: x }))),
+      u.ozel ? secenek('Listeden sil', async () => {
+        const r = await islem({ islem: 'kapiSil', uygulama: id });
+        if (!r.ok) return hataBildir(r);
+        D.kapi = r.v.kapi;
+        kapiSayfasi();
+      }, null, 'tehlike') : null,
+      secenek('Geri', kapiSayfasi, null, 'sade'));
+  }
+
+  /** Bütün uygulamaların otomasyonunun çağırdığı tek kestirme. */
+  async function kapiKurulumSayfasi() {
+    const r = await istek('/kestirme');
+    if (!r.ok) return hataBildir(r);
+    if (!r.v.anahtar) return bildir('Sunucuda KAFA_ANAHTAR tanımlı değil');
+    sayfaAc(
+      el('p', { class: 'sayfa-baslik', text: 'DeepCore kapı' }),
+      el('p', { class: 'sayfa-soru', text: 'Bir kez kurulur, bütün uygulamalar bunu kullanır.' }),
+      kopyaSecenegi('Adres', location.origin + '/api/ders/kapi?uygulama='),
+      kopyaSecenegi('Anahtar', 'Bearer ' + r.v.anahtar),
+      el('ol', { class: 'adimlar' }, [
+        'Kestirmeler → + → adını “DeepCore kapı” yap.',
+        '“URL’nin İçeriğini Al” ekle → adresi yapıştır → sonuna “Kestirme Girdisi” değişkenini ekle.',
+        'Başlıklar → Anahtar “Authorization”, Değer: kopyaladığın anahtar.',
+        '“Eğer” ekle → URL’nin İçeriği · şu değildir · hayir',
+        'Eğer’in içine “URL’leri Aç” ekle → URL olarak “URL’nin İçeriği”ni seç. Bitti.'
+      ].map((x) => el('li', { text: x }))),
+      secenek('Geri', kapiSayfasi, null, 'sade'));
+  }
+
   /** iPhone Kestirmeler kurulumu: adres ve anahtar tek dokunuşla kopyalanır, adımlar altında. */
   async function kestirmeSayfasi() {
     sayfaKapat();
@@ -1789,15 +1899,8 @@
         'Ana Ekrana Ekle. Menü sunucudan gelir; yeni seçenekler kendiliğinden görünür.',
         'Bu kopyayı kimseyle paylaşma: içinde senin anahtarın var.'),
 
-      el('p', { class: 'ara-baslik', text: '2 · Instagram kapısı (önce ders, odakta engel)' }),
-      kopya('Adres', kok + '/api/ders/kapi'),
-      kopya('Anahtar', 'Bearer ' + r.v.anahtar),
-      adimlar(
-        'Kestirmeler → Otomasyon → + → Uygulama → Instagram → Açıldığında → Hemen Çalıştır.',
-        '“URL’nin İçeriğini Al” ekle → adresi yapıştır → Başlıklar: “Authorization” = anahtar.',
-        '“Eğer” ekle → URL’nin İçeriği · şu değildir · hayir',
-        'Eğer’in içine “URL’leri Aç” ekle → URL olarak “URL’nin İçeriği”ni seç. Bitti.',
-        'Günün dersi bitmediyse ders, odak sürüyorsa plan açılır; ikisi de yoksa Instagram açık kalır.'),
+      el('p', { class: 'ara-baslik', text: '2 · Uygulama kapısı (Instagram, YouTube, X…)' }),
+      secenek('Engelli uygulamalar', kapiSayfasi, engelliOzeti()),
 
       el('p', { class: 'ara-baslik', text: '3 · Plan alarmları (blok saatinde çalar)' }),
       kopya('Adres', kok + '/api/plan/alarmlar'),
@@ -1989,7 +2092,7 @@
       ciz();
       senkronBaslat();
       const q = new URLSearchParams(location.search);
-      const kapidan = q.get('kapi') === 'instagram';       // Instagram kapısı (odaktayken)
+      const kapidan = D.kapi.find((u) => u.id === q.get('kapi'));   // engelli uygulama açıldı (odaktayken)
       const alarmdan = q.has('alarm');                     // alarm kapandı → o bloğun odağı
       const odakIstenen = q.get('odak');                   // Telegram "Şimdi başla"
       if (q.get('hafta') === 'kur') haftaKurSayfasi();     // ana ekran kısayolu

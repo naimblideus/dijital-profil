@@ -166,7 +166,7 @@ async function dersAdaptoru(istek, cevap, urlYolu) {
     catch (h) { json(cevap, h.durum || 400, { sebep: h.durum === 413 ? 'buyuk' : 'govde' }); return; }
   }
   const s = await dersIstegi({
-    yontem: istek.method, yol: urlYolu, basliklar: istek.headers, govde, ip: istemciAdresi(istek)
+    yontem: istek.method, yol: urlYolu, sorgu: new URL(istek.url, 'http://yerel').searchParams, basliklar: istek.headers, govde, ip: istemciAdresi(istek)
   });
   yaz(cevap, s.durum, s.basliklar, s.govde);
 }
