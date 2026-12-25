@@ -336,6 +336,10 @@ dialog.sayfa::backdrop { background: rgba(0, 0, 0, .32); animation: sol .25s eas
 .duzen textarea { min-height: 96px; resize: vertical; }
 .duzen .birincil { margin-top: 16px; }
 .duzen .aciklama { color: var(--metin-2); font-size: 14px; margin: 4px; }
+.sifre-deger { margin-left: auto; font-family: var(--rakam); font-weight: 500; color: var(--metin-2); overflow-wrap: anywhere; text-align: right; -webkit-user-select: text; user-select: text; }
+.sifre-satir { position: relative; }
+.duzen .sifre-satir input { padding-right: 88px; }
+.sifre-goz { position: absolute; right: 0; top: 0; bottom: 0; min-width: 76px; padding: 0 14px; color: var(--vurgu); font-weight: 600; font-size: 15px; }
 .saat-girdi { display: flex; gap: 8px; align-items: center; }
 .hata { color: var(--kirmizi); font-size: 14px; margin: 6px 4px 0; min-height: 1em; }
 

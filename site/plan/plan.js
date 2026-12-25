@@ -1700,9 +1700,65 @@
       bag('Dijital kart', '/', 'randevu linki'),
       secenek('iPhone kestirmeleri', kestirmeSayfasi, 'Nextus · Instagram · alarm'),
       secenek('Haftalık derin hedef', hedefSayfasi, `${D.ayarlar.haftalikDerinHedef} sa`),
+      secenek('Şifre', sifreSayfasi, 'gör · değiştir'),
       secenek('Yedeği indir', () => { sayfaKapat(); yedekIndir(); }, 'JSON'),
       secenek('Çıkış yap', async () => { sayfaKapat(); await silmeyiGonder(); await istek('/cikis', {}); navigator.serviceWorker?.controller?.postMessage('veriyi-sil'); girisGoster('Çıkış yapıldı.'); }, null, 'tehlike'),
       secenek('Kapat', sayfaKapat, null, 'sade'));
+  }
+
+  /** Şifreyi gör, kopyala, değiştir. Şifre yalnız bu sayfa açıkken bellekte durur, cihaza yazılmaz. */
+  async function sifreSayfasi() {
+    sayfaKapat();
+    const r = await istek('/sifre');
+    if (!r.ok) {
+      if (r.durum !== 401) bildir(r.durum === 0 ? 'Bağlantı yok — şifre gösterilemedi' : 'Şifre alınamadı — tekrar dene');
+      return;
+    }
+    let gorunur = false;
+    const deger = el('span', { class: 'sifre-deger', text: '••••••••' });
+    const goster = secenek('Göster', () => {
+      gorunur = !gorunur;
+      deger.textContent = gorunur ? r.v.sifre : '••••••••';
+      goster.firstChild.textContent = gorunur ? 'Gizle' : 'Göster';
+    });
+    goster.append(deger);
+    const kopyala = secenek('Kopyala', async () => {
+      try { await navigator.clipboard.writeText(r.v.sifre); bildir('Kopyalandı'); }
+      catch { prompt('Kopyala:', r.v.sifre); }
+    });
+
+    const kullanici = el('input', { type: 'text', name: 'kullanici', autocomplete: 'username', value: 'deepcore', readonly: true, tabindex: '-1', class: 'gorunmez', 'aria-hidden': 'true' });
+    const yeni = el('input', { id: 's-yeni', type: 'password', name: 'yeni', autocomplete: 'new-password', maxlength: '128', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+    const yazilan = el('button', { type: 'button', class: 'sifre-goz', 'aria-pressed': 'false', onclick: () => {
+      const acik = yeni.type === 'password';
+      yeni.type = acik ? 'text' : 'password';
+      yazilan.textContent = acik ? 'Gizle' : 'Göster';
+      yazilan.setAttribute('aria-pressed', String(acik));
+    } }, 'Göster');
+    const hata = el('p', { class: 'hata', role: 'alert' });
+    const dugme = el('button', { class: 'birincil', type: 'submit' }, 'Değiştir');
+    const form = el('form', { class: 'duzen', autocomplete: 'on' }, kullanici,
+      el('label', { for: 's-yeni', text: 'Yeni şifre' }),
+      el('div', { class: 'sifre-satir' }, yeni, yazilan),
+      el('p', { class: 'aciklama', text: 'En az 8 karakter. Diğer cihazlar yeni şifreyi bir kez sorar.' }),
+      r.v.kalici ? null : el('p', { class: 'aciklama', text: 'Dikkat: sunucu diski kalıcı değil. Yeniden yayında Coolify’daki eski şifreye döner.' }),
+      hata, dugme);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hata.textContent = '';
+      if (yeni.value.length < 8) { hata.textContent = 'En az 8 karakter olmalı.'; return yeni.focus(); }
+      if (yeni.value !== yeni.value.trim()) { hata.textContent = 'Başında ya da sonunda boşluk var.'; return yeni.focus(); }
+      dugme.disabled = true;
+      const c = await istek('/sifre', { yeni: yeni.value });
+      dugme.disabled = false;
+      if (c.ok) { sayfaKapat(); return bildir('Şifre değişti'); }
+      if (c.durum === 401) return;
+      hata.textContent = c.durum === 0 ? 'Bağlantı yok, şifre değişmedi.'
+        : c.durum === 503 ? 'Sunucu şu an yazamıyor, şifre değişmedi.'
+        : c.v.sebep === 'bosluk' ? 'Şifrede görünmeyen bir karakter var.'
+        : 'Şifre değişmedi. Tekrar dene.';
+    });
+    sayfaAc(el('p', { class: 'sayfa-baslik', text: 'Şifre' }), goster, kopyala, form, secenek('Kapat', sayfaKapat, null, 'sade'));
   }
 
   /** iPhone Kestirmeler kurulumu: adres ve anahtar tek dokunuşla kopyalanır, adımlar altında. */
