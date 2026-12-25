@@ -23,6 +23,7 @@ import { planAyristir, gorevSatiri, gecerliGun, anahtar } from './plan-ayristir.
 import { istanbulParcalari } from './takvim.mjs';
 import { aynala, aynaAcikMi } from './plan-takvim.mjs';
 import { isleriTemizle } from './akil.mjs';
+import { KAPI_KIPLERI, bilinen, bosKapilar, kapiEkle, kapiIzinli, kapiKimligi, kapiKipi, kapiListesi, kapilariTemizle, kapiSil } from './kapi.mjs';
 import { akilSunucuda, akilOzeti } from './akil-durum.mjs';
 import { paretoIsi, paretoGerekli, paretoTemizle, paretoGecerli, paretoAcik, yigin, PARETO_EN_AZ_YIGIN } from './pareto.mjs';
 
@@ -96,7 +97,7 @@ function bosDurum() {
     odak: null,         // { bas, bitis, baslik } — süren derin odak (Instagram kestirmesi sorar)
     hedefHaftalar: [],  // [{ bas: Pazartesi, hedefler: [≤3 metin], kuruldu: gün }] — "Haftayı kur"
     aliskanlik: {},     // gün → elle işaretlenen alışkanlıklar (hareket, derin); gerisi veriden hesaplanır
-    kapiIzni: null,     // ISO: odaktayken "Yine de Instagram'a geç" verildi; o ana kadar kapı engellemez
+    kapilar: bosKapilar(),  // engelli uygulamalar: kip, "yine de aç" izni, telefon en son ne zaman sordu (kapi.mjs)
     saglik: {},         // gün → { su, kreatin, kalori, protein }
     alarmVerildi: {},   // gün → ['id@bas'] — alarm kestirmesine verilmiş bloklar (ikinci kez kurulmasın)
     pareto: null,       // haftanın en etkili işleri (pareto.mjs)
@@ -140,7 +141,7 @@ export function gunAliskanliklari(d, gun) {
 }
 
 const ODAK_EN_UZUN = 5 * 3600e3;                // unutulan odak en geç 5 saatte düşer
-const KAPI_IZNI_DK = 10;                        // "Yine de geç" bu kadar dakika Instagram'ı serbest bırakır
+const KAPI_IZNI_DK = 10;                        // "Yine de geç" bu kadar dakika o uygulamayı serbest bırakır
 export const SU_HEDEF = 8;                      // bardak (≈2 L)
 
 /** Sağlık sayıları: tam sayı ve sınır içinde; değilse hata. Kestirmeler metin de gönderebilir. */
@@ -228,7 +229,7 @@ function gecerliDurum(v) {
         kuruldu: gecerliGun(h.kuruldu) ? h.kuruldu : null
       })).slice(-60)
     : [];
-  if (typeof v.kapiIzni === 'string' && !Number.isNaN(Date.parse(v.kapiIzni))) d.kapiIzni = v.kapiIzni;
+  d.kapilar = kapilariTemizle(v.kapilar);
   if (v.saglik && typeof v.saglik === 'object' && !Array.isArray(v.saglik)) {
     const tam = (x, en) => (Number.isFinite(x) && x >= 0 && x <= en ? Math.round(x) : 0);
     for (const gun of Object.keys(v.saglik).filter(gecerliGun).sort().slice(-800)) {
@@ -614,11 +615,19 @@ export async function planGunOzeti(gun) {
   };
 }
 
-/** Instagram kapısı: odaktayken kurucu "Yine de geç" dediyse kısa bir süre engellenmez. */
-export async function planKapiIzinli(simdi = Date.now()) {
+/** Uygulama kapısı: { id, kip, izinli }. Uygulama adı verilmezse Instagram (ilk kurulan otomasyon ad göndermez).
+    telefondan = kestirme anahtarıyla soruldu → "telefona bağlı" kaydı günde bir kez yazılır. */
+export async function planKapi(ad, telefondan, simdi = Date.now()) {
   await zincir;
-  const d = yukle().durum;
-  return Boolean(d.kapiIzni && Date.parse(d.kapiIzni) > simdi);
+  const id = ad === null || ad === undefined ? 'instagram' : kapiKimligi(ad);
+  const k = yukle().durum.kapilar;
+  const sonuc = { id, kip: kapiKipi(k, id), izinli: kapiIzinli(k, id, simdi) };
+  const gun = istanbulBugun(new Date(simdi));
+  if (telefondan && bilinen(k, id) && k.sorulan[id] !== gun) {
+    // Kayıt yalnız bilgi amaçlı: disk yazamazsa kapı yine karar verir.
+    await degistir((d) => { d.kapilar.sorulan[id] = gun; }).catch((h) => console.error('[plan] kapı kaydı:', h.code || h.name));
+  }
+  return sonuc;
 }
 
 /** Bugünün saati gelip 10 dk geçmiş ama başlanmamış blokları (Telegram dürtmesi için).
@@ -821,9 +830,26 @@ function islemUygula(d, v) {
       return { paretoIstendi: simdi };
     }
     case 'kapiIzni': {
-      // Odak ekranında 30 sn bekledikten sonra "Yine de Instagram'a geç": kapı 10 dk susar.
-      d.kapiIzni = new Date(Date.now() + KAPI_IZNI_DK * 60e3).toISOString();
-      return { kapiIzni: d.kapiIzni };
+      // Odak ekranında 30 sn bekledikten sonra "Yine de aç": kapı yalnız o uygulama için 10 dk susar.
+      const id = v.uygulama === undefined ? 'instagram' : v.uygulama;
+      if (typeof id !== 'string' || !bilinen(d.kapilar, id)) throw new PlanHatasi(400, 'uygulama');
+      d.kapilar.izin[id] = new Date(Date.now() + KAPI_IZNI_DK * 60e3).toISOString();
+      return { kapiIzni: d.kapilar.izin[id] };
+    }
+    case 'kapiKip': {
+      if (typeof v.uygulama !== 'string' || !bilinen(d.kapilar, v.uygulama)) throw new PlanHatasi(400, 'uygulama');
+      if (!KAPI_KIPLERI.includes(v.kip)) throw new PlanHatasi(400, 'kip');
+      d.kapilar.kip[v.uygulama] = v.kip;
+      return { kapi: kapiListesi(d.kapilar) };
+    }
+    case 'kapiEkle': {
+      const s = kapiEkle(d.kapilar, v.ad);
+      if (s.sebep) throw new PlanHatasi(s.sebep === 'ad' ? 400 : 409, s.sebep);
+      return { id: s.id, kapi: kapiListesi(d.kapilar) };
+    }
+    case 'kapiSil': {
+      if (!kapiSil(d.kapilar, v.uygulama)) throw new PlanHatasi(404, 'uygulama');
+      return { kapi: kapiListesi(d.kapilar) };
     }
     case 'saglik': {
       const gun = gunDogrula(v.gun);
@@ -959,6 +985,7 @@ export async function planIstegi(ctx) {
           hedefHaftalar: b.durum.hedefHaftalar, aliskanlik: b.durum.aliskanlik, saglik: b.durum.saglik,
           odak: odakSuruyor(b.durum) ? b.durum.odak : null,
           takvimAyna: aynaAcikMi(),
+          kapi: kapiListesi(b.durum.kapilar),
           pareto: b.durum.pareto, paretoIstendi: b.durum.paretoIstendi,
           oturumlar: b.durum.oturumlar
         });

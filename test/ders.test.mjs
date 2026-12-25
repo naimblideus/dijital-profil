@@ -261,6 +261,55 @@ test('Instagram kapısı: ders bitmediyse ders adresi, odakta plan, yoksa "hayir
   assert.equal((await istek('/api/ders/bugun', { anahtar: KAFA })).durum, 401);
 });
 
+test('uygulama kapısı: her uygulama kendi kipiyle engellenir, izin yalnız ona verilir', async () => {
+  const kapi = async (ad) => (await istek('/api/ders/kapi?uygulama=' + encodeURIComponent(ad), { anahtar: KAFA })).ham.toString();
+  const islem = (govde) => istek('/api/plan/islem', { yontem: 'POST', anahtar: ANAHTAR, govde });
+  const odak = (bitis) => islem({ islem: 'odak', bitis, baslik: 'Kod' });
+  await yukle([ders('aaa1', 'hormozi', 90)]);
+
+  assert.equal(await kapi('instagram'), 'https://ornek.test/ders/', 'Instagram eskisi gibi');
+  assert.equal(await kapi('youtube'), 'hayir', 'seçilmeyen uygulama engellenmez');
+  assert.equal((await islem({ islem: 'kapiKip', uygulama: 'youtube', kip: 'odak' })).durum, 200);
+  assert.equal((await islem({ islem: 'kapiKip', uygulama: 'twitter', kip: 'ders' })).durum, 200);
+  assert.equal(await kapi('youtube'), 'hayir', 'odak kipi derse bakmaz');
+  assert.equal(await kapi('X'), 'https://ornek.test/ders/');
+
+  await odak(new Date(Date.now() + 3600e3).toISOString());
+  assert.equal(await kapi('YouTube'), 'https://ornek.test/plan/?kapi=youtube');
+  assert.equal(await kapi('whatsapp'), 'hayir', 'kapalı kip odakta da engellemez');
+  assert.equal(await kapi('bilinmeyen'), 'hayir');
+  assert.equal((await islem({ islem: 'kapiIzni', uygulama: 'youtube' })).durum, 200);
+  assert.equal(await kapi('youtube'), 'hayir');
+  assert.equal(await kapi('instagram'), 'https://ornek.test/plan/?kapi=instagram', 'YouTube izni Instagram’ı açmaz');
+
+  planBelleginiSifirla();                               // yeniden başlatınca seçimler durur
+  assert.equal(await kapi('twitter'), 'https://ornek.test/plan/?kapi=twitter');
+});
+
+test('uygulama listesi: telefon sorunca bağlı görünür; başka uygulama eklenir, silinir', async () => {
+  const islem = (govde) => istek('/api/plan/islem', { yontem: 'POST', anahtar: ANAHTAR, govde });
+  const bul = async (id) => (await istek('/api/plan', { anahtar: ANAHTAR })).v.kapi.find((u) => u.id === id);
+  assert.deepEqual(await bul('instagram'), { id: 'instagram', ad: 'Instagram', kip: 'ders', sorulan: null, ozel: false });
+  await istek('/api/ders/kapi?uygulama=instagram', { anahtar: ANAHTAR });
+  assert.equal((await bul('instagram')).sorulan, null, 'yalnız telefonun anahtarı bağlı sayılır');
+  await istek('/api/ders/kapi', { anahtar: KAFA });
+  assert.match((await bul('instagram')).sorulan, /^\d{4}-\d{2}-\d{2}$/);
+
+  const e = await islem({ islem: 'kapiEkle', ad: ' Çiçek  Sepeti ' });
+  assert.equal(e.v.id, 'ciceksepeti');
+  assert.deepEqual(await bul('ciceksepeti'), { id: 'ciceksepeti', ad: 'Çiçek Sepeti', kip: 'odak', sorulan: null, ozel: true });
+  assert.equal((await islem({ islem: 'kapiEkle', ad: 'çiçeksepeti' })).v.sebep, 'var');
+  assert.equal((await islem({ islem: 'kapiEkle', ad: 'YOUTUBE' })).v.sebep, 'var');
+  assert.equal((await islem({ islem: 'kapiEkle', ad: '!!' })).durum, 400);
+  assert.equal((await islem({ islem: 'kapiKip', uygulama: 'yok', kip: 'odak' })).durum, 400);
+  assert.equal((await islem({ islem: 'kapiKip', uygulama: 'youtube', kip: 'hep' })).durum, 400);
+  assert.equal((await islem({ islem: 'kapiSil', uygulama: 'instagram' })).durum, 404, 'hazır uygulama silinmez');
+  assert.equal((await islem({ islem: 'kapiSil', uygulama: 'ciceksepeti' })).durum, 200);
+  assert.equal(await bul('ciceksepeti'), undefined);
+  // Kestirme anahtarı listeyi değiştiremez.
+  assert.equal((await istek('/api/plan/islem', { yontem: 'POST', anahtar: KAFA, govde: { islem: 'kapiKip', uygulama: 'youtube', kip: 'odak' } })).durum, 401);
+});
+
 test('sabah mesajı: ders varsa tek satır eklenir', async () => {
   assert.doesNotMatch(sabahMetni([], [], 0), /dersi/);
   assert.match(sabahMetni([], [], 3), /Günün dersi: 3 kısa video hazır\./);
