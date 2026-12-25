@@ -13,6 +13,7 @@ import { planIstegi, planGovdeSiniri, planAynasiBaslat } from './plan.mjs';
 import { toplantiIstegi, toplantiGovdeSiniri } from './toplanti.mjs';
 import { dersIstegi, dersGovdeSiniri, dersVideoDosyasi, dersVideoAl } from './ders.mjs';
 import { networkIstegi, networkGovdeSiniri } from './network.mjs';
+import { nextusIstegi } from './nextus.mjs';
 import { ceoIstegi, ceoGovdeSiniri } from './ceo.mjs';
 import { hatirlaticiBaslat } from './hatirlatici.mjs';
 import { akilIsciBaslat } from './akil-isci.mjs';
@@ -137,7 +138,7 @@ async function planAdaptoru(istek, cevap, urlYolu) {
     try { govde = await govdeOku(istek, planGovdeSiniri(urlYolu)); }
     catch (h) { json(cevap, h.durum || 400, { sebep: h.durum === 413 ? 'buyuk' : 'govde' }); return; }
   }
-  const s = await planIstegi({
+  const s = await (urlYolu === '/api/plan/nextus' ? nextusIstegi : planIstegi)({
     yontem: istek.method, yol: urlYolu, basliklar: istek.headers, govde, ip: istemciAdresi(istek)
   });
   yaz(cevap, s.durum, s.basliklar, s.govde);

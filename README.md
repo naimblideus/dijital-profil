@@ -44,6 +44,13 @@ Sonra kestirmeyi **Ana Ekrana Ekle**; "Hey Siri, kafama at" de çalışır. Ayn�
 menüsünden ya da Apple Watch'tan da metin gönderilebilir. Anahtar `KAFA_ANAHTAR` (en az 24 karakter);
 kestirmeyi kimseyle paylaşma.
 
+### "Nextus" — hepsi tek kestirmede
+
+`/api/plan/nextus` (`Authorization: Bearer <KAFA_ANAHTAR>`): `GET` menüyü verir (her satır bir seçenek, 🎤 = dikte ister),
+`POST {"komut": "<satır>", "metin": "<dikte>"}` seçileni yapar ve `{"bildirim": "…"}` döner. Kafama at, network notu, su,
+kalori ve kreatin var olan uçlara aynı anahtarla iletilir; ek yetki yoktur. Seçenekler `sunucu/nextus.mjs` → `MENU`.
+Ekibin CRM'deki kestirmesiyle aynı sözleşme: kestirmeyi çoğalt, ilk iki Metin adımında anahtarı ve adresi değiştir.
+
 ### Sesle eklenen işi Claude sınıflandırır
 
 API anahtarı yoktur. `/api/plan/kafa` cümleyi olduğu gibi ekler ve sıraya koyar. Kurucunun

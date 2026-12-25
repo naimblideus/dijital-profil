@@ -1698,7 +1698,7 @@
       bag('Toplantılar', '/toplanti/', 'takvim'),
       crm ? bag('Nexus CRM', crm + '/merkez/benim', 'işlerim') : null,
       bag('Dijital kart', '/', 'randevu linki'),
-      secenek('iPhone kestirmeleri', kestirmeSayfasi, 'sesle ekle · Instagram · alarm · su'),
+      secenek('iPhone kestirmeleri', kestirmeSayfasi, 'Nextus · Instagram · alarm'),
       secenek('Haftalık derin hedef', hedefSayfasi, `${D.ayarlar.haftalikDerinHedef} sa`),
       secenek('Yedeği indir', () => { sayfaKapat(); yedekIndir(); }, 'JSON'),
       secenek('Çıkış yap', async () => { sayfaKapat(); await silmeyiGonder(); await istek('/cikis', {}); navigator.serviceWorker?.controller?.postMessage('veriyi-sil'); girisGoster('Çıkış yapıldı.'); }, null, 'tehlike'),
@@ -1724,15 +1724,14 @@
       el('p', { class: 'sayfa-baslik', text: 'iPhone kestirmeleri' }),
       el('p', { class: 'sayfa-soru', text: 'Kestirmeler uygulamasında bir kez kur. Kopyala, oraya yapıştır.' }),
 
-      el('p', { class: 'ara-baslik', text: '1 · Kafama at (sesle iş ekle)' }),
-      kopya('Adres', kok + '/api/plan/kafa'),
-      kopya('Anahtar', 'Bearer ' + r.v.anahtar),
+      el('p', { class: 'ara-baslik', text: '1 · Nextus (kafama at, network notu, su, kreatin, kalori)' }),
+      kopya('Adres', kok + '/api/plan/nextus'),
+      kopya('Anahtar', r.v.anahtar),
       adimlar(
-        'Kestirmeler → + → “Metni Dikte Et” ekle.',
-        '“URL’nin İçeriğini Al” ekle → adresi yapıştır → Yöntem: POST.',
-        'Başlıklar → yeni başlık: Anahtar “Authorization”, Değer: kopyaladığın anahtar.',
-        'İstek Gövdesi: JSON → yeni alan “metin” → değer: Dikte Edilen Metin.',
-        'Adını “Kafama at” yap → Ana Ekrana Ekle.'),
+        'Ekip için kurduğun “Nextus” kestirmesine basılı tut → Çoğalt → adını “DeepCore” yap.',
+        'İlk Metin adımına bu anahtarı, ikinci Metin adımına bu adresi yapıştır. Başka değişiklik yok.',
+        'Ana Ekrana Ekle. Menü sunucudan gelir; yeni seçenekler kendiliğinden görünür.',
+        'Bu kopyayı kimseyle paylaşma: içinde senin anahtarın var.'),
 
       el('p', { class: 'ara-baslik', text: '2 · Instagram kapısı (önce ders, odakta engel)' }),
       kopya('Adres', kok + '/api/ders/kapi'),
@@ -1754,23 +1753,6 @@
         'Altına “Alarm Oluştur”: zaman = Sözlük Değeri, etiket “Plan”.',
         'İkinci otomasyon: + → Alarm → Durdurulduğunda → Herhangi → Hemen Çalıştır → “URL’leri Aç”: açılacak adres.',
         'Gün içinde blok eklersen kestirmeyi bir kez daha çalıştır: yalnız yeni blokları kurar.'),
-
-      el('p', { class: 'ara-baslik', text: '4 · Su · kreatin · kalori' }),
-      kopya('Adres', kok + '/api/plan/saglik'),
-      adimlar(
-        'Su: “URL’nin İçeriğini Al” → adres → POST → Başlık Authorization = anahtar → JSON: su = 1. Ardından “Bildirim Göster: URL’nin İçeriği”.',
-        'Kreatin: aynısı, JSON: kreatin = true (Boole).',
-        'Kalori kestirmesinin sonuna: aynı adres, JSON: kalori = İlk Öge, protein = Son Öge.',
-        'Hepsini Ana Ekrana ya da Eylem Düğmesi / Arkaya Dokun’a ekle.'),
-
-      el('p', { class: 'ara-baslik', text: '5 · Network notu (görüşmeden sonra sesle)' }),
-      kopya('Adres', kok + '/api/network/not'),
-      kopya('Anahtar', 'Bearer ' + r.v.anahtar),
-      adimlar(
-        '“Kafama at” kestirmesini çoğalt, adını “Network notu” yap.',
-        'URL’yi bu adresle değiştir; başlık ve “metin” alanı aynı kalır.',
-        'Söylerken kişinin adıyla başla: “Ahmet Yılmaz’la kahve içtik, kızı üniversiteye başlamış…”',
-        'Not kişinin hafızasına düşer; ad listede yoksa yeni kişi açılır. Son görüşme o gün olur.'),
       secenek('Kapat', sayfaKapat, null, 'sade'));
   }
 
