@@ -9,6 +9,9 @@
      KAFA_ANAHTAR  "Kafama at" kestirmesinin anahtarı (en az 24 karakter). Yalnız bugüne saatsiz
                    iş EKLER, hiçbir şey okuyamaz. Yoksa uç kapalıdır (503).
 
+   Şifre uygulamadan da değişir (menü → Şifre): yenisi PLAN_VERI/sifre.json'da durur ve PLAN_SIFRE'nin
+   yerine geçer. PLAN_SIFRE sonradan değiştirilirse o kazanır — şifre unutulunca kurtarma yolu budur.
+
    Şifre değişirse tüm oturumlar düşer (imza anahtarı şifreden türer). */
 
 import fs from 'node:fs';
@@ -65,6 +68,7 @@ let bellek = null;                              // { klasor, dosya, durum, uyari
 let zincir = Promise.resolve();                 // yazmalar sıraya girer: telefon + bilgisayar çakışmaz
 let denemeKayit = new Map();
 let toplamDeneme = [];
+let sifreBellek = null;                         // { klasor, kayit } — sifre.json'un bellekteki hâli
 
 /** Testler için: bellekteki durumu ve deneme sayaçlarını sıfırlar (yeniden başlatmayı taklit eder). */
 export function planBelleginiSifirla() {
@@ -77,6 +81,7 @@ export function planBelleginiSifirla() {
   denemeKayit = new Map();
   toplamDeneme = [];
   kafaIzleri = [];
+  sifreBellek = null;
 }
 
 function veriKlasoru() {
@@ -365,9 +370,50 @@ function degistir(fn) {
 
 /* ======================= kimlik ======================= */
 
-function sifre() {
+const SIFRE_EN_AZ = 8;
+const SIFRE_EN_COK = 128;
+
+function ortamSifresi() {
   const s = process.env.PLAN_SIFRE || '';
-  return s.length >= 8 ? s : null;
+  return s.length >= SIFRE_EN_AZ ? s : null;
+}
+
+function ortamIzi(s) {
+  return crypto.createHash('sha256').update('dijital-profil/plan/ortam-sifresi/v1\0' + s).digest('hex');
+}
+
+/** Uygulamadan konan şifre: { sifre, ortam, degisti } ya da null. "ortam", değişiklik anındaki PLAN_SIFRE'nin izidir. */
+function sifreKaydi() {
+  const klasor = veriKlasoru();
+  if (sifreBellek && sifreBellek.klasor === klasor) return sifreBellek.kayit;
+  let kayit = null;
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(klasor, 'sifre.json'), 'utf8'));
+    if (v && typeof v.sifre === 'string' && v.sifre.length >= SIFRE_EN_AZ && typeof v.ortam === 'string') kayit = v;
+  } catch (h) {
+    // İçerik günlüğe yazılmaz: JSON hata iletisi dosyadan parça taşıyabilir.
+    if (h.code !== 'ENOENT') console.error('[plan] sifre.json okunamadı, PLAN_SIFRE geçerli:', h.code || h.name);
+  }
+  sifreBellek = { klasor, kayit };
+  return kayit;
+}
+
+/** Geçerli şifre. PLAN_SIFRE yoksa plan kapalıdır; kayıt yalnız o günkü PLAN_SIFRE hâlâ aynıysa geçer. */
+function sifre() {
+  const o = ortamSifresi();
+  if (!o) return null;
+  const k = sifreKaydi();
+  return k && k.ortam === ortamIzi(o) ? k.sifre : o;
+}
+
+function sifreYaz(yeni) {
+  const klasor = veriKlasoru();
+  const kayit = { sifre: yeni, ortam: ortamIzi(ortamSifresi()), degisti: new Date().toISOString() };
+  fs.mkdirSync(klasor, { recursive: true });
+  const dosya = path.join(klasor, 'sifre.json');
+  fs.writeFileSync(dosya + '.gecici', JSON.stringify(kayit), { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(dosya + '.gecici', dosya);
+  sifreBellek = { klasor, kayit };
 }
 
 function makineAnahtari() {
@@ -435,6 +481,12 @@ function yetkili(ctx) {
   const yetki = String(ctx.basliklar.authorization || '');
   if (k && /^Bearer\s+/i.test(yetki) && esit(yetki.replace(/^Bearer\s+/i, '').trim(), k)) return true;
   return oturumGecerliMi(cerezOku(ctx.basliklar), s);
+}
+
+/** Yalnız giriş yapmış cihaz. Makine ve kestirme anahtarları şifreyi göremez, değiştiremez. */
+function oturumlu(ctx) {
+  const s = sifre();
+  return Boolean(s) && oturumGecerliMi(cerezOku(ctx.basliklar), s);
 }
 
 function cerezBasligi(deger, ctx, omurMs) {
@@ -976,6 +1028,20 @@ export async function planIstegi(ctx) {
         }
         denemeKayit.delete(ctx.ip);
         return cevap(200, { tamam: true }, { 'Set-Cookie': cerezBasligi(oturumUret(s), ctx, OTURUM_OMRU) });
+      }
+      case '/api/plan/sifre': {
+        // Menü → Şifre: giriş yapmış cihaz şifreyi görür (GET) ve değiştirir (POST { yeni }).
+        if (ctx.yontem !== 'GET' && ctx.yontem !== 'POST') return cevap(405, { sebep: 'yontem' });
+        if (!oturumlu(ctx)) return cevap(401, { sebep: 'oturum' });
+        const { kalici } = yukle();
+        if (ctx.yontem === 'GET') return cevap(200, { sifre: s, kalici });
+        const { yeni } = jsonGovde(ctx);
+        if (typeof yeni !== 'string' || yeni.length < SIFRE_EN_AZ) throw new PlanHatasi(400, 'kisa');
+        if (yeni.length > SIFRE_EN_COK) throw new PlanHatasi(400, 'uzun');
+        if (yeni !== yeni.trim() || /\p{Cc}/u.test(yeni)) throw new PlanHatasi(400, 'bosluk');
+        sifreYaz(yeni);
+        // Eski şifreyle açılmış oturumlar düşer; değiştiren cihaz yeni çerezle açık kalır.
+        return cevap(200, { tamam: true, kalici }, { 'Set-Cookie': cerezBasligi(oturumUret(yeni), ctx, OTURUM_OMRU) });
       }
       case '/api/plan/cikis': {
         if (ctx.yontem !== 'POST') return cevap(405, { sebep: 'yontem' });

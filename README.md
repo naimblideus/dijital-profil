@@ -243,7 +243,7 @@ Domains `https://naim.nextusservis.com`. Plan için **Storages → Volume Mount 
 | `SLOT_DAKIKA` · `ILERIDE_GUN` · `EN_AZ_HABER_SAAT` | hayır | 30 · 14 · 4 |
 | `OFIS_ADRESI` | hayır | Yüz yüze görüşmede etkinliğe yazılan adres (varsayılan Medipol Teknopark) |
 | `TAKVIM_IDLER` | hayır | Virgülle; boş/dolu hepsinden okunur, etkinlik ilkine yazılır. Varsayılan `primary` |
-| `PLAN_SIFRE` | plan için | En az 8 karakter. Yoksa `/plan` kapalı. Değişirse tüm cihazlardan çıkış |
+| `PLAN_SIFRE` | plan için | En az 8 karakter. Yoksa `/plan` kapalı. Şifre uygulamadan da görülür ve değişir (menü → Şifre; `PLAN_VERI/sifre.json`). Buradaki değer sonradan değiştirilirse o geçerli olur: şifre unutulunca kurtarma yolu. Her değişiklikte diğer cihazlar yeniden giriş ister |
 | `PLAN_ANAHTAR` | yükleme için | En az 24 karakter; `plan-yukle.mjs` bununla yükler |
 | `PLAN_VERI` | hayır | Dockerfile'da `/app/veri` — kalıcı birim buraya bağlanır |
 | `NEXUS_CRM_URL` | CRM için | Ör. `https://crm.nextusservis.com`. Yoksa toplantılar yalnız takvime yazılır |

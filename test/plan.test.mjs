@@ -206,6 +206,67 @@ test('yanlış şifre kilidi: aynı adresten 8 hata → doğru şifre bile 429; 
   await giris('10.6.6.6');
 });
 
+test('şifre ekranı: giriş yapan görür ve değiştirir; eski şifre ve eski oturumlar düşer', async () => {
+  const cerez = await giris();
+  const baska = await giris('10.9.9.8');
+  const g = await api('/api/plan/sifre', null, cerez);
+  assert.equal(g.durum, 200);
+  assert.equal(g.v.sifre, SIFRE);
+  assert.equal(g.basliklar['cache-control'], 'no-store');
+
+  const c = await api('/api/plan/sifre', { yeni: 'yepyeni-şifre-9' }, cerez);
+  assert.equal(c.durum, 200);
+  assert.ok(!c.metin.includes('yepyeni'), 'yanıt şifreyi geri yazmaz');
+  const yeniCerez = String(c.basliklar['set-cookie'][0]).split(';')[0];
+  assert.equal((await api('/api/plan', null, yeniCerez)).durum, 200, 'değiştiren cihaz açık kalır');
+  assert.equal((await api('/api/plan', null, baska)).durum, 401, 'diğer cihaz düşer');
+
+  const dene = (sifre) => ham('/api/plan/giris', { yontem: 'POST', basliklar: JSONB, govde: json({ sifre }) });
+  assert.equal((await dene(SIFRE)).durum, 401);
+  assert.equal((await dene('yepyeni-şifre-9')).durum, 200);
+
+  planBelleginiSifirla();                               // sunucu yeniden başladı
+  assert.equal((await api('/api/plan/sifre', null, yeniCerez)).v.sifre, 'yepyeni-şifre-9');
+});
+
+test('şifre ekranı: oturumsuz, makine ve kestirme anahtarıyla kapalı', async () => {
+  process.env.KAFA_ANAHTAR = 'kestirme-anahtari-0123456789';
+  try {
+    for (const yetki of [{}, { Authorization: 'Bearer ' + ANAHTAR }, { Authorization: 'Bearer ' + process.env.KAFA_ANAHTAR }]) {
+      assert.equal((await ham('/api/plan/sifre', { basliklar: yetki })).durum, 401);
+      assert.equal((await ham('/api/plan/sifre', { yontem: 'POST', basliklar: { ...JSONB, ...yetki }, govde: json({ yeni: 'baska-sifre-1' }) })).durum, 401);
+    }
+  } finally { delete process.env.KAFA_ANAHTAR; }
+  await giris();
+});
+
+test('şifre ekranı: geçersiz yeni şifre reddedilir, eskisi geçerli kalır', async () => {
+  const cerez = await giris();
+  for (const [yeni, sebep] of [['1234567', 'kisa'], [undefined, 'kisa'], [12345678, 'kisa'], ['x'.repeat(129), 'uzun'], [' bosluklu-sifre', 'bosluk'], ['satir\nsonu-var', 'bosluk']]) {
+    const c = await api('/api/plan/sifre', { yeni }, cerez);
+    assert.equal(c.durum, 400, String(yeni));
+    assert.equal(c.v.sebep, sebep);
+  }
+  assert.equal((await api('/api/plan', null, cerez)).durum, 200);
+});
+
+test('kurtarma: PLAN_SIFRE sonradan değişirse uygulamadan konan şifrenin yerine geçer; silinirse plan kapanır', async () => {
+  const c = await api('/api/plan/sifre', { yeni: 'uygulamadan-konan' }, await giris());
+  assert.equal(c.durum, 200);
+  const dene = (sifre) => ham('/api/plan/giris', { yontem: 'POST', basliklar: JSONB, govde: json({ sifre }) });
+  process.env.PLAN_SIFRE = 'coolifyden-gelen-yeni';
+  assert.equal((await dene('uygulamadan-konan')).durum, 401);
+  assert.equal((await dene('coolifyden-gelen-yeni')).durum, 200);
+  delete process.env.PLAN_SIFRE;
+  assert.equal((await dene('uygulamadan-konan')).durum, 503);
+});
+
+test('bozuk sifre.json girişi kilitlemez: PLAN_SIFRE geçerli olur', async () => {
+  fs.writeFileSync(path.join(klasor, 'sifre.json'), '{bozuk');
+  planBelleginiSifirla();
+  await giris();
+});
+
 test('makine anahtarı: doğrusu yükler, yanlışı 401', async () => {
   const yanlis = await ham('/api/plan/yukle', { yontem: 'POST', basliklar: { ...JSONB, Authorization: 'Bearer yanlis-anahtar-yanlis-anahtar-x' }, govde: json({ metin: PLAN }) });
   assert.equal(yanlis.durum, 401);
