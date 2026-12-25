@@ -573,7 +573,7 @@ export async function planGorevleri(gun) {
 /* ---------- Günün dersi (/ders) için dar kapılar: ders.mjs plan dosyasına kendisi dokunmaz ---------- */
 
 /** Bugüne saatsiz iş ekler (dersten çıkan "bugün nerede uygulayacağım" satırı). Kimliğini döndürür. */
-export async function planaIsEkle(baslik, not = '') {
+export async function planaIsEkle(baslik, not = '', kaynak = 'ders') {
   const temiz = String(baslik || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   if (!temiz) throw new PlanHatasi(400, 'metin');
   const bugun = istanbulBugun();
@@ -582,13 +582,22 @@ export async function planaIsEkle(baslik, not = '') {
       id: 'e-' + crypto.randomBytes(5).toString('hex'),
       gun: bugun, gunIlk: bugun, sira: sonSira(d, bugun) + 1,
       alan: null, baslik: temiz, dk: null, not: String(not || '').slice(0, 4000), bas: null, bit: null,
-      bitti: false, bittiZaman: null, kaynak: 'ders', olusturuldu: new Date().toISOString()
+      bitti: false, bittiZaman: null, kaynak, olusturuldu: new Date().toISOString()
     };
     d.gorevler.push(g);
     return g.id;
   });
   aynaTetikle();
   return id;
+}
+
+/** Bugünün işini bitti/bitmedi yapar (CRM'deki DeepCore ekranı; crm-gorunum.mjs). Başka günün işine dokunmaz. */
+export async function planIsaretle(id, bitti) {
+  await degistir((d) => {
+    if (gorevBul(d, id).gun !== istanbulBugun()) throw new PlanHatasi(404, 'gorev');
+    return islemUygula(d, { islem: 'isaretle', id, bitti });
+  });
+  aynaTetikle();
 }
 
 /** Verilen işlerin bitiş zamanı: { kimlik: ISO | null }. Silinmiş iş sonuçta yer almaz. */

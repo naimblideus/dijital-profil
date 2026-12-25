@@ -382,14 +382,14 @@ async function kuyrukOku() {
     for (const n of k.notlar) {
       if (!n.bekliyor) continue;
       bekleyen.push({
-        id: n.id, metin: n.metin, gun: n.zaman.slice(0, 10),
+        id: n.id, metin: n.metin, gun: istanbulBugun(new Date(n.zaman)),
         kisi: { id: k.id, ad: k.ad, sirket: k.sirket, unvan: k.unvan, dogum: k.dogum,
           bilinen: ALANLAR.flatMap((a) => k.hafiza[a].map((m) => m.metin)).slice(-80),
           acik: k.sorulacak.filter((s) => !s.tamam).map((s) => s.metin) }
       });
     }
   }
-  for (const n of d.kutu) if (n.bekliyor) bekleyen.push({ id: n.id, metin: n.metin, gun: n.zaman.slice(0, 10), kisi: null });
+  for (const n of d.kutu) if (n.bekliyor) bekleyen.push({ id: n.id, metin: n.metin, gun: istanbulBugun(new Date(n.zaman)), kisi: null });
   return cevap(200, {
     bugun: istanbulBugun(),
     sunucuda: akilSunucuda(),
@@ -438,7 +438,7 @@ async function kuyrukYaz(ctx) {
       d.kutu = d.kutu.filter((n) => n.id !== v.id);
       not = { id: kutudaki.id, metin: kutudaki.metin, zaman: kutudaki.zaman, bekliyor: true };
       k.notlar.push(not);
-      const gun = kutudaki.zaman.slice(0, 10);
+      const gun = istanbulBugun(new Date(kutudaki.zaman));
       if (kutudaki.temas !== false && (!k.sonTemas || gun > k.sonTemas)) k.sonTemas = gun;
     }
     if (!not.bekliyor) return { zaten: true };
@@ -461,7 +461,7 @@ async function kutuBagla(ctx) {
     const k = kisiBul(d, v.kisiId);
     d.kutu = d.kutu.filter((x) => x.id !== v.id);
     k.notlar.push({ id: n.id, metin: n.metin, zaman: n.zaman, bekliyor: true });
-    const gun = n.zaman.slice(0, 10);
+    const gun = istanbulBugun(new Date(n.zaman));
     if (n.temas !== false && (!k.sonTemas || gun > k.sonTemas)) k.sonTemas = gun;
     return k;
   });

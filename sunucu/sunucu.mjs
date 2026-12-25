@@ -14,6 +14,7 @@ import { toplantiIstegi, toplantiGovdeSiniri } from './toplanti.mjs';
 import { dersIstegi, dersGovdeSiniri, dersVideoDosyasi, dersVideoAl } from './ders.mjs';
 import { networkIstegi, networkGovdeSiniri } from './network.mjs';
 import { nextusIstegi } from './nextus.mjs';
+import { crmGorunumIstegi } from './crm-gorunum.mjs';
 import { ceoIstegi, ceoGovdeSiniri } from './ceo.mjs';
 import { hatirlaticiBaslat } from './hatirlatici.mjs';
 import { akilIsciBaslat } from './akil-isci.mjs';
@@ -305,6 +306,15 @@ export function sunucuOlustur() {
       }
       if (urlYolu === '/api/plan' || urlYolu.startsWith('/api/plan/')) {
         return await planAdaptoru(istek, cevap, urlYolu);
+      }
+      if (urlYolu === '/api/crm-gorunum') {
+        let govde;
+        if (istek.method === 'POST') {
+          try { govde = await govdeOku(istek, 4096); }
+          catch (h) { return json(cevap, h.durum || 400, { sebep: h.durum === 413 ? 'buyuk' : 'govde' }); }
+        }
+        const s = await crmGorunumIstegi({ yontem: istek.method, basliklar: istek.headers, govde });
+        return yaz(cevap, s.durum, s.basliklar, s.govde);
       }
       if (urlYolu === '/api/toplanti' || urlYolu.startsWith('/api/toplanti/')) {
         return await toplantiAdaptoru(istek, cevap, urlYolu);
